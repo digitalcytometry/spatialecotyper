@@ -5,7 +5,6 @@
 <url><loc>https://digitalcytometry.github.io/spatialecotyper/articles/Discovery_SE_CellStates.html</loc></url>
 <url><loc>https://digitalcytometry.github.io/spatialecotyper/articles/Integration.html</loc></url>
 <url><loc>https://digitalcytometry.github.io/spatialecotyper/articles/Recovery_Bulk.html</loc></url>
-<url><loc>https://digitalcytometry.github.io/spatialecotyper/articles/Recovery_Spatial.html</loc></url>
 <url><loc>https://digitalcytometry.github.io/spatialecotyper/articles/Recovery_scRNA.html</loc></url>
 <url><loc>https://digitalcytometry.github.io/spatialecotyper/articles/Recovery_scST.html</loc></url>
 <url><loc>https://digitalcytometry.github.io/spatialecotyper/articles/SingleSample.html</loc></url>
@@ -17,14 +16,11 @@
 <url><loc>https://digitalcytometry.github.io/spatialecotyper/news/index.html</loc></url>
 <url><loc>https://digitalcytometry.github.io/spatialecotyper/reference/AggregateRecoverModels.html</loc></url>
 <url><loc>https://digitalcytometry.github.io/spatialecotyper/reference/AnnotateCells.html</loc></url>
-<url><loc>https://digitalcytometry.github.io/spatialecotyper/reference/AverageConsensusMarkers.html</loc></url>
 <url><loc>https://digitalcytometry.github.io/spatialecotyper/reference/AverageMarkerExpression.html</loc></url>
 <url><loc>https://digitalcytometry.github.io/spatialecotyper/reference/Coassociation.html</loc></url>
 <url><loc>https://digitalcytometry.github.io/spatialecotyper/reference/CoassociationTest.html</loc></url>
 <url><loc>https://digitalcytometry.github.io/spatialecotyper/reference/Colocalization.html</loc></url>
-<url><loc>https://digitalcytometry.github.io/spatialecotyper/reference/ColocalizationHeatmapView.html</loc></url>
 <url><loc>https://digitalcytometry.github.io/spatialecotyper/reference/ColocalizationMetaAnalysis.html</loc></url>
-<url><loc>https://digitalcytometry.github.io/spatialecotyper/reference/ComputeAvgs.html</loc></url>
 <url><loc>https://digitalcytometry.github.io/spatialecotyper/reference/ComputeFCs.html</loc></url>
 <url><loc>https://digitalcytometry.github.io/spatialecotyper/reference/ComputeMetrics.html</loc></url>
 <url><loc>https://digitalcytometry.github.io/spatialecotyper/reference/ComputeNormalizedMoranI.html</loc></url>
@@ -33,7 +29,7 @@
 <url><loc>https://digitalcytometry.github.io/spatialecotyper/reference/CreatePseudobulks.html</loc></url>
 <url><loc>https://digitalcytometry.github.io/spatialecotyper/reference/DeconvoluteSE.html</loc></url>
 <url><loc>https://digitalcytometry.github.io/spatialecotyper/reference/GetPCList.html</loc></url>
-<url><loc>https://digitalcytometry.github.io/spatialecotyper/reference/GetSNlist.html</loc></url>
+<url><loc>https://digitalcytometry.github.io/spatialecotyper/reference/GetSNList.html</loc></url>
 <url><loc>https://digitalcytometry.github.io/spatialecotyper/reference/GetSpatialMetacells.html</loc></url>
 <url><loc>https://digitalcytometry.github.io/spatialecotyper/reference/HeatmapView.html</loc></url>
 <url><loc>https://digitalcytometry.github.io/spatialecotyper/reference/InferNCells.html</loc></url>
@@ -50,16 +46,16 @@
 <url><loc>https://digitalcytometry.github.io/spatialecotyper/reference/SNF2.html</loc></url>
 <url><loc>https://digitalcytometry.github.io/spatialecotyper/reference/SelectBestRank.html</loc></url>
 <url><loc>https://digitalcytometry.github.io/spatialecotyper/reference/SmoothSEAbundances.html</loc></url>
+<url><loc>https://digitalcytometry.github.io/spatialecotyper/reference/SpatialEcoTyper-resources.html</loc></url>
 <url><loc>https://digitalcytometry.github.io/spatialecotyper/reference/SpatialEcoTyper.html</loc></url>
 <url><loc>https://digitalcytometry.github.io/spatialecotyper/reference/SpatialView.html</loc></url>
 <url><loc>https://digitalcytometry.github.io/spatialecotyper/reference/Znorm.html</loc></url>
 <url><loc>https://digitalcytometry.github.io/spatialecotyper/reference/aggregateByWeights.html</loc></url>
 <url><loc>https://digitalcytometry.github.io/spatialecotyper/reference/buildKNNWeights.html</loc></url>
-<url><loc>https://digitalcytometry.github.io/spatialecotyper/reference/dot-Integrate.html</loc></url>
+<url><loc>https://digitalcytometry.github.io/spatialecotyper/reference/cvPredict.html</loc></url>
 <url><loc>https://digitalcytometry.github.io/spatialecotyper/reference/dot-colocalization.html</loc></url>
 <url><loc>https://digitalcytometry.github.io/spatialecotyper/reference/dot-moran.html</loc></url>
 <url><loc>https://digitalcytometry.github.io/spatialecotyper/reference/drawRectangleAnnotation.html</loc></url>
-<url><loc>https://digitalcytometry.github.io/spatialecotyper/reference/draw_rectangle_annotation.html</loc></url>
 <url><loc>https://digitalcytometry.github.io/spatialecotyper/reference/fillspots.html</loc></url>
 <url><loc>https://digitalcytometry.github.io/spatialecotyper/reference/getColors.html</loc></url>
 <url><loc>https://digitalcytometry.github.io/spatialecotyper/reference/getSN.html</loc></url>
@@ -68,6 +64,5 @@
 <url><loc>https://digitalcytometry.github.io/spatialecotyper/reference/mostFrequent.html</loc></url>
 <url><loc>https://digitalcytometry.github.io/spatialecotyper/reference/nmfClustering.html</loc></url>
 <url><loc>https://digitalcytometry.github.io/spatialecotyper/reference/rankSparse.html</loc></url>
-<url><loc>https://digitalcytometry.github.io/spatialecotyper/reference/rank_sparse.html</loc></url>
 </urlset>
 

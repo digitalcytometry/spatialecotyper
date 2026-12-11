@@ -1,5 +1,5 @@
 ---
-title: "Identifying SE-Specific Cell States via Leave-One-Sample-Out Cross-Validation"
+title: "Identifying SE-Specific Cell States via Cross-Validation"
 output: 
   html_document:
     toc: true
@@ -14,7 +14,7 @@ knitr::opts_chunk$set(echo = TRUE, warning = FALSE, message = FALSE)
 
 # Overview
 
-To identify cell states specifically enriched in each SE and conserved across discovery samples, we can perform leave-one-sample-out cross-validation (LOOCV). This procedure builds upon the [NMF Model Development for Spatial Ecotype Recovery from Single-Cell and Spatial Transcriptomics Data](TrainRecoveryModel.html). In each LOOCV iteration, an NMF model is trained using all but one sample and then applied to predict cell state labels in the held-out sample. The enrichment of each cell state within each SE is quantified based on its ability to correctly assign cells to that SE, measured by F1 score.
+To identify cell states specifically enriched in each SE and conserved across discovery samples, we perform cross-validation. This procedure builds upon the [NMF Model Development for Spatial Ecotype Recovery from Single-Cell and Spatial Transcriptomics Data](TrainRecoveryModel.html). The samples are partitioned into folds, either one sample per fold (leave-one-sample-out) or `k` folds of several samples each (k-fold). In each iteration, an NMF model is trained on all but one fold and then applied to predict cell state labels in the held-out fold. The enrichment of each cell state within each SE is quantified based on its ability to correctly assign cells to that SE, measured by F1 score.
 
 A cell state is considered SE-specific if 1) Its F1 score for the assigned SE is the highest across all SEs; 2) The difference between the top F1 score and the second-highest F1 score exceeds a predefined threshold.
 
@@ -68,31 +68,53 @@ scmeta <- scmeta[cells, ]
 head(scmeta[, c("Sample", "CellType", "SE")])
 ```
 
-# Leave-one-sample-out cross validation
+# Cross-validation
 
-SpatialEcoTyper defines SEs based on spatial co-variation of cell states across cell types and samples. However, not all cell states associated with an SE are necessarily specific to that SE. To identify SE-specific and conserved cell states, we perform LOOCV by iteratively: 1) Training NMF models on all but one sample; 2) Predicting SE assignments in the held-out sample. The [LoocvPredict](../reference/LoocvPredict.html) function performs this procedure and returns predicted SE labels for all cells.
+SpatialEcoTyper defines SEs based on spatial co-variation of cell states across cell types and samples. However, not all cell states associated with an SE are necessarily specific to that SE. To identify SE-specific and conserved cell states, we perform cross-validation by iteratively: 1) Training NMF models on all but one fold of samples; 2) Predicting SE assignments in the held-out fold. The [cvPredict](../reference/cvPredict.html) function performs this procedure and returns predicted SE labels for all cells.
 
-```{r loocv}
-loocv_preds = LoocvPredict(scdata = scdata, scmeta = scmeta, 
-                           Sample = "Sample", SE = "SE", 
-                           CellType = "CellType", 
-                           repeats = 1, ncores = 16)
+By default (`k.fold = NULL`), `cvPredict` performs leave-one-sample-out cross-validation (LOOCV), where each sample is its own fold. This is the procedure used here, since the demo data contain only two samples.
+
+```{r cv}
+cv_preds = cvPredict(scdata = scdata, scmeta = scmeta, 
+                     Sample = "Sample", SE = "SE", 
+                     CellType = "CellType", 
+                     repeats = 1, ncores = 16)
 ```
 
-**Note:** The default parameters in [LoocvPredict](../reference/LoocvPredict.html) are optimized for pan-cancer SEs (Zhang et al., Nature 2026). For user-defined datasets, parameter tuning is recommended:
+**Note:** The default parameters in [cvPredict](../reference/cvPredict.html) are optimized for pan-cancer SEs (Zhang et al., Nature 2026). For user-defined datasets, parameter tuning is recommended:
 
 - `repeats`: number of model training iterations (recommended: ≥30 for robust results)
 - `downsample`: number of cells sampled for training (recommended: ≥2500; larger values generally improve robustness)
 - `nfeature`: number of variable genes selected per cell type for defining cell states, which should be tailored to the dataset.
 
+## Faster k-fold cross-validation
+
+LOOCV trains one set of NMF models per sample, so its run time grows with the number of samples. For datasets with many samples, set `k.fold` to perform k-fold cross-validation instead: samples are randomly assigned to `k.fold` folds, and each fold is held out in turn, so only `k.fold` sets of models are trained per repeat. Cells from the same sample are always held out together. `seed` makes the random partition reproducible, and a new partition is drawn in every repeat.
+
+```{r kfold, eval=FALSE}
+## 5-fold cross-validation over samples
+cv_preds = cvPredict(scdata = scdata, scmeta = scmeta,
+                     Sample = "Sample", SE = "SE", CellType = "CellType",
+                     k.fold = 5, seed = 1, repeats = 1, ncores = 16)
+
+## User-defined partition, e.g. hold out one cohort or patient at a time
+cv_preds = cvPredict(scdata = scdata, scmeta = scmeta,
+                     Sample = "Sample", SE = "SE", CellType = "CellType",
+                     folds = "Cohort", repeats = 1, ncores = 16)
+```
+
+`folds` accepts a column name in `scmeta` or a vector with one fold label per cell, and overrides `k.fold`. If there are fewer samples than `k.fold` (for example, a single sample), cells are assigned to folds at random within each cell type.
+
+The earlier function [LoocvPredict](../reference/LoocvPredict.html) is kept for backward compatibility; it is equivalent to `cvPredict` with the default `k.fold = NULL` and returns identical results.
+
 
 # Identifying SE-specific cell states
 
-After LOOCV, we compare original SE assignments with predicted labels. The [ComputeMetrics](../reference/ComputeMetrics.html) function computes pairwise metrics (F1, F2, precision, or recall) across SE-associated cell states.
+After cross-validation, we compare original SE assignments with predicted labels. The [ComputeMetrics](../reference/ComputeMetrics.html) function computes pairwise metrics (F1, F2, precision, or recall) across SE-associated cell states.
 
 ```{r metrics}
 ## Compute F1 matrix 
-F1s = ComputeMetrics(loocv_preds, SE = "SE", Pred = "cvPred", 
+F1s = ComputeMetrics(cv_preds, SE = "SE", Pred = "cvPred", 
                      CellType = "CellType", Sample = "Sample", metric = "F1")
 
 # ## Visualize the F1 scores before filtering
@@ -125,15 +147,15 @@ SE_cellstates ## SE-specific cell states
 
 **Note**: This tutorial uses two small datasets for demonstration purposes only. As a result, the identified spatial ecotypes (SEs) and cell states may not generalize due to the limited sample size. We recommend applying this workflow to larger, well-powered datasets and validating findings using independent or held-out data.
 
-Because model training involves stochastic subsampling of cells, we further recommend repeating the LOOCV procedure multiple times with different random seeds to ensure robustness. For each repetition, compute performance metrics (e.g., F1 scores) and average them across runs.
+Because model training involves stochastic subsampling of cells, we further recommend repeating the cross-validation procedure multiple times with different random seeds to ensure robustness. For each repetition, compute performance metrics (e.g., F1 scores) and average them across runs.
 
-Finally, NMF model training is computationally intensive, and the full LOOCV procedure can be time-consuming. To improve efficiency, we recommend running training jobs as Slurm array jobs and allocating sufficient computational resources (e.g., CPU cores) to each task. An example Slurm array script is provided below.
+Finally, NMF model training is computationally intensive, and the full cross-validation procedure can be time-consuming, especially LOOCV with many samples. Setting `k.fold` (see above) reduces the number of models trained per repeat. To improve efficiency, we also recommend running training jobs as Slurm array jobs and allocating sufficient computational resources (e.g., CPU cores) to each task. An example Slurm array script is provided below.
 
-__run_loocv_pred.R__
+__run_cv_pred.R__
 
 ```{r train, eval=FALSE}
 # ============================================================
-# Demo script for LOOCV analysis using LoocvPredict (do not run as-is without setup)
+# Demo script for cross-validation using cvPredict (do not run as-is without setup)
 # Designed for Slurm array jobs: one run per task
 # ============================================================
 
@@ -141,7 +163,7 @@ __run_loocv_pred.R__
 args <- commandArgs(trailingOnly = TRUE)
 
 if (length(args) < 1) {
-  stop("Usage: Rscript run_loocv_pred.R <task_id>")
+  stop("Usage: Rscript run_cv_pred.R <task_id>")
 }
 
 i <- as.integer(args[1])
@@ -149,7 +171,7 @@ if (is.na(i)) {
   stop("Error: <task_id> must be an integer.")
 }
 
-message("LOOCV iteration: ", i)
+message("Cross-validation repeat: ", i)
 
 # ---- Load required libraries and data (user-defined) ----
 library(SpatialEcoTyper)
@@ -157,19 +179,22 @@ library(SpatialEcoTyper)
 # scmeta <- ...
 
 # ---- Run ----
-loocv_preds = LoocvPredict(scdata = scdata, scmeta = scmeta, 
-                           Sample = "Sample", SE = "SE", 
-                           CellType = "CellType", 
-                           repeats = 1, ncores = 32)
+# Use a different seed per task so each repeat gets its own random partition.
+# Remove `k.fold` (or set k.fold = NULL) for leave-one-sample-out.
+cv_preds = cvPredict(scdata = scdata, scmeta = scmeta, 
+                     Sample = "Sample", SE = "SE", 
+                     CellType = "CellType", 
+                     k.fold = 5, seed = i,
+                     repeats = 1, ncores = 32)
 # ---- Save output ----
-saveRDS(loocv_preds, paste0("path/to/SE_loocv_preds_", i, ".rds"))
+saveRDS(cv_preds, paste0("path/to/SE_cv_preds_", i, ".rds"))
 
-F1s = ComputeMetrics(loocv_preds, SE = "SE", Pred = "cvPred", 
+F1s = ComputeMetrics(cv_preds, SE = "SE", Pred = "cvPred", 
                      CellType = "CellType", Sample = "Sample", metric = "F1")
-saveRDS(F1s, paste0("path/to/SE_loocv_preds_", i, "_F1_matrices.rds"))
+saveRDS(F1s, paste0("path/to/SE_cv_preds_", i, "_F1_matrices.rds"))
 ```
 
-__submit_slurm_jobs_run_loocv_pred.sh__
+__submit_slurm_jobs_run_cv_pred.sh__
 ```{bash, eval=FALSE}
 #!/bin/bash
 #SBATCH --job-name=nmf_train
@@ -178,7 +203,7 @@ __submit_slurm_jobs_run_loocv_pred.sh__
 #SBATCH --mem=32G
 #SBATCH --time=24:00:00
 #SBATCH --output=logs/nmf_%A_%a.out
-Rscript run_loocv_pred.R $SLURM_ARRAY_TASK_ID
+Rscript run_cv_pred.R $SLURM_ARRAY_TASK_ID
 ```
 
 # Next step

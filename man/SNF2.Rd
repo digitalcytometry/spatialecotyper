@@ -16,18 +16,31 @@ symmetric matrix that shows affinities of the data points from a certain view.}
 
 \item{minibatch}{Integer specifying the number of columns to process in each minibatch.
 Default is 5000. This option splits the matrix into smaller chunks (minibatch),
-thus reducing memory usage.}
+thus reducing memory usage. Only used by the sparse diffusion mode (see Details).}
 
-\item{ncores}{Integer specifying the number of CPU cores to use for parallel processing.}
+\item{ncores}{Integer specifying the number of CPU cores to use for parallel processing.
+The effective number of workers is also limited by the number of views, the
+number of detected cores and the memory budget (see \link{SpatialEcoTyper-resources}).}
 
 \item{verbose}{Boolean specifying whether to show the progress messages.}
 }
 \value{
-A fused matrix.
+A fused matrix (a dense \code{dgeMatrix}, as in previous versions).
 }
 \description{
 Similarity Network Fusion (SNF) integrates multiple views (similarity matrices) to
 construct an overall status matrix. This function is adopted from the SNFtool
 (https://github.com/maxconway/SNFtool/) and has been enhanced for unsupervised analysis of spatial ecosystem.
 The new function supports sparse matrix and missing data in the input matrices.
+}
+\details{
+After one or two diffusion iterations the fused networks are (almost) fully
+dense. By default the diffusion is therefore carried out on dense matrices
+(sparse x dense products), which is much faster and needs less memory than
+storing dense data in sparse format. The arithmetic is performed in the same
+order as the sparse implementation, so the result is identical. Before the
+diffusion starts, the memory requirement is estimated and the number of
+parallel workers is reduced, intermediate networks are spilled to disk, or an
+informative error is raised when the job does not fit in the memory budget.
+See \link{SpatialEcoTyper-resources} for the options that control this.
 }

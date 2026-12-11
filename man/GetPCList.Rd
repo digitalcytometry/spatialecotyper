@@ -41,4 +41,10 @@ The function first filters the input matrix based on the specified minimum numbe
 of cells and features. It then creates Seurat objects for each cell type, normalizes
 the data, identifies variable features, scales the data, and performs PCA.
 The resulting PCs for each cell type are returned as a list.
+
+With Seurat >= 5 the variable features are selected gene-block by gene-block
+(same dispersion statistic and ranking as \code{FindVariableFeatures(selection.method = "dispersion")}),
+and the Seurat object used for scaling and PCA only contains the selected
+features. This avoids materialising a dense, centred genes x neighborhoods
+matrix of all genes, while producing identical embeddings.
 }

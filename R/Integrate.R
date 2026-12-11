@@ -83,7 +83,7 @@ Integrate <- function(avgexprs, Region = NULL,
     tmpcor = tmpcor[, rownames(tmpcor), drop = FALSE]
     tmpcor = tmpcor + t(tmpcor)
     return(tmpcor)
-  }, mc.cores = ncores)
+  }, mc.cores = .n_workers(ncores, length(unique(celltypes))))
   names(cors_rank) <- unique(celltypes)
   cors_rank = cors_rank[lengths(cors_rank)>0]
   cors_rank = fillspots(cors_rank)

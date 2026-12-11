@@ -9,7 +9,7 @@ by assigning each single cell to an SE or NonSE."><meta property="og:image" cont
 
     <a class="navbar-brand me-2" href="../index.html">SpatialEcoTyper</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="Released version">1.0.5</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="Released version">1.0.6</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -22,7 +22,7 @@ by assigning each single cell to an SE or NonSE."><meta property="og:image" cont
   <ul class="dropdown-menu" aria-labelledby="dropdown-vignettes"><li><a class="dropdown-item" href="../articles/SingleSample.html">Discovering Spatial Ecotypes from a Single Spatial Transcriptomics Sample</a></li>
     <li><a class="dropdown-item" href="../articles/Integration.html">Discovering Conserved Spatial Ecotypes Across Multiple Spatial Transcriptomics Samples</a></li>
     <li><a class="dropdown-item" href="../articles/TrainRecoveryModel.html">NMF Model Development for Spatial Ecotype Recovery from Single-Cell and Spatial Transcriptomics Data</a></li>
-    <li><a class="dropdown-item" href="../articles/Discovery_SE_CellStates.html">Identifying SE-Specific Cell States via Leave-One-Sample-Out Cross-Validation</a></li>
+    <li><a class="dropdown-item" href="../articles/Discovery_SE_CellStates.html">Identifying SE-Specific Cell States via Cross-Validation</a></li>
     <li><a class="dropdown-item" href="../articles/Recovery_scST.html">Recovering Spatial Ecotypes from Single-Cell Spatial Transcriptomics Data</a></li>
     <li><a class="dropdown-item" href="../articles/Recovery_scRNA.html">Recovering Spatial Ecotypes from Single-Cell RNA-seq Data</a></li>
     <li><a class="dropdown-item" href="../articles/TrainDeconvModel.html">NMF Model Development for Spatial Ecotype Deconvolution from Bulk Gene Expression Data</a></li>
@@ -75,18 +75,25 @@ transcriptomics or scRNA-seq data.</p></dd>
 
 <dt id="arg-celltypes">celltypes<a class="anchor" aria-label="anchor" href="#arg-celltypes"></a></dt>
 <dd><p>Character vector specifying the cell type annotations for
-cells included in the gene expression `dat`. If you're using the default model,
-cell types including B, CD4T, CD8T, NK, Plasma, Macrophage, DC, Fibroblast, Endothelial are expected.</p></dd>
+cells included in the gene expression `dat`. If you're using the pan-cancer model
+(`SE_recovery_model.rds`), cell types should be one of B, CD4T, CD8T, NK,
+Plasma, Macrophage, DC, Fibroblast and Endothelial (case sensitive); other
+cell types are treated as non-SE compartments.</p></dd>
 
 
 <dt id="arg-ws">Ws<a class="anchor" aria-label="anchor" href="#arg-ws"></a></dt>
-<dd><p>A list of cell-type-specific W matrices used to recover SE-specific
-cell states. Each element in the list should be named by the corresponding
-cell type and contain a W matrix. They can be generated using `NMFGenerateWList` function.</p></dd>
+<dd><p>Required. A list of cell-type-specific W matrices used to recover
+SE-specific cell states. Each element in the list should be named by the
+corresponding cell type and contain a W matrix. Use the downloaded pan-cancer
+model (`readRDS("SE_recovery_model.rds")`, see Description) or models trained
+with <code><a href="NMFGenerateWList.html">NMFGenerateWList</a></code>.</p></dd>
 
 
 <dt id="arg-custom">custom<a class="anchor" aria-label="anchor" href="#arg-custom"></a></dt>
-<dd><p>A boolean indicating whether the model is customized for new SEs instead of pan-cancer SEs reported in our study.</p></dd>
+<dd><p>A boolean indicating whether the models in `Ws` are customized
+for new SEs (`TRUE`, e.g. trained with `NMFGenerateWList`) or are the
+pan-cancer model of our study (`FALSE`, default). With `FALSE`, predictions
+are filtered to the SE-specific cell states of the pan-cancer SEs.</p></dd>
 
 
 <dt id="arg-scale">scale<a class="anchor" aria-label="anchor" href="#arg-scale"></a></dt>
@@ -117,13 +124,29 @@ Cells were assigned to "NonSE" if  1) they are initially assigned to SEs without
 2) they are initially assigned to cell states that are not specific to any SEs or are not conserved across cancers or
 3) their prediction score is below the minimum probability threshold (min.score=0.6 was used).</p>
     </div>
+    <div class="section level2">
+    <h2 id="details">Details<a class="anchor" aria-label="anchor" href="#details"></a></h2>
+    <p>The models are not included in the package and must be supplied through `Ws`:</p><ul><li><p>For the nine pan-cancer SEs defined in our study, download the
+  pre-trained model file `SE_recovery_model.rds` from the Spatial EcoTyper
+  web platform (<a href="https://spatialecotyper.stanford.edu/download.php" class="external-link">https://spatialecotyper.stanford.edu/download.php</a>),
+  load it with `Ws &lt;- readRDS("SE_recovery_model.rds")`, and use
+  `custom = FALSE`.</p></li>
+<li><p>For custom SEs, train the models with <code><a href="NMFGenerateWList.html">NMFGenerateWList</a></code>
+  and use `custom = TRUE`; see the tutorial
+  <a href="https://digitalcytometry.github.io/spatialecotyper/articles/TrainRecoveryModel.html">https://digitalcytometry.github.io/spatialecotyper/articles/TrainRecoveryModel.html</a>.</p></li>
+</ul></div>
 
     <div class="section level2">
     <h2 id="ref-examples">Examples<a class="anchor" aria-label="anchor" href="#ref-examples"></a></h2>
-    <div class="sourceCode"><pre class="sourceCode r"><code><span class="r-in"><span><span class="co"># see https://digitalcytometry.github.io/spatialecotyper/articles/Recovery_scRNA.html</span></span></span>
-<span class="r-in"><span><span class="co"># see https://digitalcytometry.github.io/spatialecotyper/articles/Recovery_Spatial.html</span></span></span>
+    <div class="sourceCode"><pre class="sourceCode r"><code><span class="r-in"><span><span class="kw">if</span> <span class="op">(</span><span class="cn">FALSE</span><span class="op">)</span> <span class="op">{</span> <span class="co"># \dontrun{</span></span></span>
+<span class="r-in"><span><span class="co"># Pre-trained model downloaded from https://spatialecotyper.stanford.edu/download.php</span></span></span>
+<span class="r-in"><span><span class="va">Ws</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/readRDS.html" class="external-link">readRDS</a></span><span class="op">(</span><span class="st">"SE_recovery_model.rds"</span><span class="op">)</span></span></span>
+<span class="r-in"><span><span class="co"># scdata: genes x cells expression matrix; celltypes: one annotation per cell</span></span></span>
+<span class="r-in"><span><span class="va">preds</span> <span class="op">&lt;-</span> <span class="fu">RecoverSE</span><span class="op">(</span><span class="va">scdata</span>, celltypes <span class="op">=</span> <span class="va">celltypes</span>, Ws <span class="op">=</span> <span class="va">Ws</span>, custom <span class="op">=</span> <span class="cn">FALSE</span><span class="op">)</span></span></span>
+<span class="r-in"><span><span class="op">}</span> <span class="co"># }</span></span></span>
+<span class="r-in"><span><span class="co"># see https://digitalcytometry.github.io/spatialecotyper/articles/Recovery_scRNA.html</span></span></span>
+<span class="r-in"><span><span class="co"># see https://digitalcytometry.github.io/spatialecotyper/articles/Recovery_scST.html</span></span></span>
 <span class="r-in"><span></span></span>
-<span class="r-in"></span>
 </code></pre></div>
     </div>
   </main><aside class="col-md-3"><nav id="toc" aria-label="Table of contents"><h2>On this page</h2>

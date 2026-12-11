@@ -19,6 +19,10 @@
 #' cell to be retained in the analysis. Cells with fewer neighbors are excluded
 #' to reduce noise. Default is 10.
 #'
+#' @param cellneighbors Optional precomputed sparse cell-cell adjacency matrix
+#' (as returned by \code{.coloc_neighbors}); built from \code{coords}, \code{radius}
+#' and \code{k} when \code{NULL}.
+#'
 #' @return A numeric matrix of size (number of cell states × number of cell states),
 #' where each entry represents the normalized colocalization index between two
 #' cell states.
@@ -40,29 +44,19 @@
 .colocalization <- function(scmeta, coords = c("X", "Y"),
                             CellState = "CellState",
                             radius = 50, k = 200,
-                            min.cell = 10){
+                            min.cell = 10, cellneighbors = NULL){
 
-  coords <- as.matrix(scmeta[, coords])
-  knn <- RANN::nn2(data = coords, query = coords, k = k)
-  knn$nn.idx[knn$nn.dists > radius] <- NA
-
-  # ---- Cell-cell adjacency ----
-  idx.array <- rep(seq_len(nrow(knn$nn.idx)), rowSums(!is.na(knn$nn.idx[, -1])))
-  idx.array <- cbind(idx.array, na.omit(as.vector(t(knn$nn.idx[, -1]))))
-
-  cellneighbors <- Matrix::Matrix(0, nrow = nrow(scmeta), ncol = nrow(scmeta), sparse = TRUE)
-  rownames(cellneighbors) <- rownames(scmeta)
-  colnames(cellneighbors) <- rownames(scmeta)
-  cellneighbors[idx.array] <- 1
+  # ---- Cell-cell adjacency (label independent; may be precomputed) ----
+  if(is.null(cellneighbors)){
+    cellneighbors <- .coloc_neighbors(scmeta, coords = coords, radius = radius, k = k)
+  }
 
   # ---- Cell-state mapping ----
   states <- unique(scmeta[[CellState]])
-  cell2state <- Matrix::Matrix(0, nrow = nrow(scmeta), ncol = length(states), sparse = TRUE)
-  rownames(cell2state) <- rownames(scmeta)
-  colnames(cell2state) <- states
-
-  idx <- cbind(seq_len(nrow(scmeta)), match(scmeta[[CellState]], states))
-  cell2state[idx] <- 1
+  cell2state <- Matrix::sparseMatrix(i = seq_len(nrow(scmeta)),
+                                     j = match(scmeta[[CellState]], states),
+                                     x = 1, dims = c(nrow(scmeta), length(states)),
+                                     dimnames = list(rownames(scmeta), states))
 
   # ---- Aggregate neighbors ----
   cellstateneighbors <- cellneighbors %*% cell2state
@@ -78,6 +72,23 @@
   stateneighbors <- stateneighbors[sort(rownames(stateneighbors)),
                                    sort(colnames(stateneighbors))]
   return(as.matrix(stateneighbors))
+}
+
+## Binary cell-cell adjacency: neighbours within `radius` among the k nearest
+## cells (excluding the first hit, i.e. the cell itself). Built once and reused
+## by every permutation, since it only depends on the coordinates.
+.coloc_neighbors <- function(scmeta, coords = c("X", "Y"), radius = 50, k = 200){
+  coords <- as.matrix(scmeta[, coords])
+  knn <- RANN::nn2(data = coords, query = coords, k = k)
+  knn$nn.idx[knn$nn.dists > radius] <- NA
+  nb <- knn$nn.idx[, -1, drop = FALSE]
+  i <- rep(seq_len(nrow(nb)), rowSums(!is.na(nb)))
+  j <- as.vector(stats::na.omit(as.vector(t(nb))))
+  key <- (as.numeric(j) - 1) * nrow(scmeta) + i
+  keep <- !duplicated(key)
+  Matrix::sparseMatrix(i = i[keep], j = j[keep], x = 1,
+                       dims = c(nrow(scmeta), nrow(scmeta)),
+                       dimnames = list(rownames(scmeta), rownames(scmeta)))
 }
 
 #' Evaluate Cell State Colocalization
@@ -167,18 +178,27 @@ Colocalization <- function(scmeta, coords = c("X", "Y"),
   scmeta$CID <- rownames(scmeta)
 
   # ---- Observed ----
+  ## The spatial neighbour graph depends only on the coordinates, so it is built
+  ## once and shared (copy-on-write) by all permutation workers.
+  cellneighbors <- .coloc_neighbors(scmeta, coords = coords, radius = radius, k = k)
   Obs <- .colocalization(scmeta, coords = coords, CellState = "CellState",
-                         radius = radius, k = k, min.cell = min.cell)
+                         radius = radius, k = k, min.cell = min.cell,
+                         cellneighbors = cellneighbors)
 
   # ---- Permutations ----
+  ## Labels are shuffled exactly as before (same calls, same RNG use).
   Permutes <- parallel::mclapply(seq_len(nperm), function(i){
     tmpmeta <- scmeta %>% dplyr::group_by(.data[[CellType]]) %>%
       dplyr::mutate(CellState = sample(CellState)) %>%
       as.data.frame()
     rownames(tmpmeta) <- tmpmeta$CID
     .colocalization(tmpmeta, coords = coords, CellState = "CellState",
-                    radius = radius, k = k, min.cell = min.cell)
+                    radius = radius, k = k, min.cell = min.cell,
+                    cellneighbors = cellneighbors)
   }, mc.cores = ncores)
+  if(any(vapply(Permutes, function(x) inherits(x, "try-error") || is.null(x), TRUE))){
+    stop("Some permutation workers failed (possibly out of memory); reduce `ncores`.", call. = FALSE)
+  }
 
   # ---- Mean / SD ----
   PermuteAvg <- Reduce("+", Permutes) / length(Permutes)

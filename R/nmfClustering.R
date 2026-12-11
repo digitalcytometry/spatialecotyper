@@ -69,13 +69,13 @@ nmfClustering <- function(mat, ranks = 10,
         NMF::nmf(mat, k, nrun = 1, method = nmf.method, seed = seeds[i], ...)
       })
       suppressWarnings(NMF:::NMFfitX(tmp, .merge = T))
-    }, mc.cores = ncores)
+    }, mc.cores = .n_workers(ncores, length(ranks)))
     names(estim.list) <- paste0("K.", ranks)
   }else{
     estim.list <- lapply(ranks, function(k){
       tmp = mclapply(1:nrun.per.rank, function(i){
         NMF::nmf(mat, k, nrun = 1, method = nmf.method, seed = seeds[i], ...)
-      }, mc.cores = ncores)
+      }, mc.cores = .n_workers(ncores, nrun.per.rank))
       suppressWarnings(NMF:::NMFfitX(tmp, .merge = T))
     })
     names(estim.list) <- paste0("K.", ranks)

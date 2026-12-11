@@ -10,7 +10,8 @@
   CellState = "CellState",
   radius = 50,
   k = 200,
-  min.cell = 10
+  min.cell = 10,
+  cellneighbors = NULL
 )
 }
 \arguments{
@@ -32,6 +33,10 @@ the distance filter. Default is 200.}
 \item{min.cell}{Integer. Minimum number of neighboring cells required for a
 cell to be retained in the analysis. Cells with fewer neighbors are excluded
 to reduce noise. Default is 10.}
+
+\item{cellneighbors}{Optional precomputed sparse cell-cell adjacency matrix
+(as returned by \code{.coloc_neighbors}); built from \code{coords}, \code{radius}
+and \code{k} when \code{NULL}.}
 }
 \value{
 A numeric matrix of size (number of cell states × number of cell states),

@@ -2,7 +2,7 @@
 % Please edit documentation in R/LoocvPredict.R
 \name{LoocvPredict}
 \alias{LoocvPredict}
-\title{Perform leave-one-out cross-validation (LOOCV) for SE prediction}
+\title{Leave-one-sample-out cross-validation for SE prediction (superseded by cvPredict)}
 \usage{
 LoocvPredict(
   scdata,
@@ -15,7 +15,10 @@ LoocvPredict(
   scale = TRUE,
   nfeature = 300,
   nfeature.per.se = 50,
-  verbose = TRUE
+  verbose = TRUE,
+  balance.sample = TRUE,
+  min.cells = 20,
+  downsample = 2500
 )
 }
 \arguments{
@@ -34,7 +37,9 @@ into training and test sets within each cell type.}
 
 \item{repeats}{Integer. Number of cross-validation repeats.}
 
-\item{ncores}{Integer. Number of cores for parallel computation.}
+\item{ncores}{Integer. Total number of cores for parallel computation. They are
+shared between repeats and the per-cell-type training/prediction steps
+(no nested parallelism); results do not depend on `ncores`.}
 
 \item{scale}{Boolean specifying whether to perform univariance normalization
 for training and validation data (default: TRUE).}
@@ -44,17 +49,29 @@ for training and validation data (default: TRUE).}
 \item{nfeature.per.se}{Integer specifying the maximal number of features to select for each SE (default: 50).}
 
 \item{verbose}{Boolean specifying whether to print the log messages.}
+
+\item{balance.sample, min.cells, downsample}{Training parameters passed to
+\code{\link{NMFGenerateWList}} (defaults: TRUE, 20, 2500); see
+\code{\link{cvPredict}}.}
 }
 \value{
 The input `scmeta` data.frame with an added column `cvPred`
 containing predicted SE labels for each cell.
 }
 \description{
-Trains NMF-based spatial ecotype (SE) recovery models using subsets of
-single-cell data and evaluates predictions on held-out data. Supports
-repeated cross-validation and parallel execution.
+\code{LoocvPredict} is kept for backward compatibility. New code should use
+\code{\link{cvPredict}}, which performs the same leave-one-sample-out
+cross-validation by default and also supports k-fold and user-defined
+partitions (\code{k.fold}, \code{folds}) and a \code{seed} for reproducible
+partitions. \code{LoocvPredict(...)} returns results identical to
+\code{cvPredict(..., k.fold = NULL)}.
 }
 \details{
+Trains NMF-based spatial ecotype (SE) recovery models on all but one
+sample and predicts SE labels for the held-out sample, for every sample.
+Supports repeated cross-validation and parallel execution.
+
+
 For each repeat:
 \itemize{
   \item If multiple samples are available, performs leave-one-sample-out CV
@@ -63,4 +80,10 @@ For each repeat:
   \item Predicts SE labels using \code{RecoverSE}
 }
 Predictions across repeats are aggregated by majority vote per cell.
+
+For datasets with many samples, use \code{cvPredict} with \code{k.fold}
+to train fewer models per repeat.
+}
+\seealso{
+\code{\link{cvPredict}}, \code{\link{ComputeMetrics}}
 }

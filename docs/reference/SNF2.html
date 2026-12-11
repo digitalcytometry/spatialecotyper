@@ -13,7 +13,7 @@ The new function supports sparse matrix and missing data in the input matrices."
 
     <a class="navbar-brand me-2" href="../index.html">SpatialEcoTyper</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="Released version">1.0.5</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="Released version">1.0.6</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -26,7 +26,7 @@ The new function supports sparse matrix and missing data in the input matrices."
   <ul class="dropdown-menu" aria-labelledby="dropdown-vignettes"><li><a class="dropdown-item" href="../articles/SingleSample.html">Discovering Spatial Ecotypes from a Single Spatial Transcriptomics Sample</a></li>
     <li><a class="dropdown-item" href="../articles/Integration.html">Discovering Conserved Spatial Ecotypes Across Multiple Spatial Transcriptomics Samples</a></li>
     <li><a class="dropdown-item" href="../articles/TrainRecoveryModel.html">NMF Model Development for Spatial Ecotype Recovery from Single-Cell and Spatial Transcriptomics Data</a></li>
-    <li><a class="dropdown-item" href="../articles/Discovery_SE_CellStates.html">Identifying SE-Specific Cell States via Leave-One-Sample-Out Cross-Validation</a></li>
+    <li><a class="dropdown-item" href="../articles/Discovery_SE_CellStates.html">Identifying SE-Specific Cell States via Cross-Validation</a></li>
     <li><a class="dropdown-item" href="../articles/Recovery_scST.html">Recovering Spatial Ecotypes from Single-Cell Spatial Transcriptomics Data</a></li>
     <li><a class="dropdown-item" href="../articles/Recovery_scRNA.html">Recovering Spatial Ecotypes from Single-Cell RNA-seq Data</a></li>
     <li><a class="dropdown-item" href="../articles/TrainDeconvModel.html">NMF Model Development for Spatial Ecotype Deconvolution from Bulk Gene Expression Data</a></li>
@@ -81,11 +81,13 @@ symmetric matrix that shows affinities of the data points from a certain view.</
 <dt id="arg-minibatch">minibatch<a class="anchor" aria-label="anchor" href="#arg-minibatch"></a></dt>
 <dd><p>Integer specifying the number of columns to process in each minibatch.
 Default is 5000. This option splits the matrix into smaller chunks (minibatch),
-thus reducing memory usage.</p></dd>
+thus reducing memory usage. Only used by the sparse diffusion mode (see Details).</p></dd>
 
 
 <dt id="arg-ncores">ncores<a class="anchor" aria-label="anchor" href="#arg-ncores"></a></dt>
-<dd><p>Integer specifying the number of CPU cores to use for parallel processing.</p></dd>
+<dd><p>Integer specifying the number of CPU cores to use for parallel processing.
+The effective number of workers is also limited by the number of views, the
+number of detected cores and the memory budget (see <a href="SpatialEcoTyper-resources.html">SpatialEcoTyper-resources</a>).</p></dd>
 
 
 <dt id="arg-verbose">verbose<a class="anchor" aria-label="anchor" href="#arg-verbose"></a></dt>
@@ -94,7 +96,19 @@ thus reducing memory usage.</p></dd>
 </dl></div>
     <div class="section level2">
     <h2 id="value">Value<a class="anchor" aria-label="anchor" href="#value"></a></h2>
-    <p>A fused matrix.</p>
+    <p>A fused matrix (a dense <code>dgeMatrix</code>, as in previous versions).</p>
+    </div>
+    <div class="section level2">
+    <h2 id="details">Details<a class="anchor" aria-label="anchor" href="#details"></a></h2>
+    <p>After one or two diffusion iterations the fused networks are (almost) fully
+dense. By default the diffusion is therefore carried out on dense matrices
+(sparse x dense products), which is much faster and needs less memory than
+storing dense data in sparse format. The arithmetic is performed in the same
+order as the sparse implementation, so the result is identical. Before the
+diffusion starts, the memory requirement is estimated and the number of
+parallel workers is reduced, intermediate networks are spilled to disk, or an
+informative error is raised when the job does not fit in the memory budget.
+See <a href="SpatialEcoTyper-resources.html">SpatialEcoTyper-resources</a> for the options that control this.</p>
     </div>
 
   </main><aside class="col-md-3"><nav id="toc" aria-label="Table of contents"><h2>On this page</h2>

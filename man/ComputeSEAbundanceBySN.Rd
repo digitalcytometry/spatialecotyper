@@ -29,6 +29,11 @@ of a SN center are included).}
 
 \item{grid.size}{numeric, spacing between adjacent SN centers when `spot_coords` is auto-generated.}
 
+\item{k}{maximum number of nearest cells searched around each SN center
+(default: `min(200, nrow(df))`). Only cells within `radius` of the center
+are kept, so an SN includes at most `k` cells; increase `k` if an SN of
+the given `radius` can contain more than `k` cells.}
+
 \item{X, Y, SE}{column names in `df` for x-coord, y-coord, and SE label.}
 
 \item{min.cells}{minimum number of cells required within a SN

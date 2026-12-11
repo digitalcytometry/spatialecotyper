@@ -107,7 +107,7 @@ GetSpatialMetacells <- function(normdata,
     rownames(metacell) <- rownames(normdata)
     colnames(metacell) <- paste0(colnames(weights), "..", ct)
     return(metacell)
-  }, mc.cores = ncores)
+  }, mc.cores = .n_workers(ncores, length(celltypes)))
   names(metacell_list) = celltypes
   metacell_list = metacell_list[lengths(metacell_list)>0]
   ncols = unlist(lapply(metacell_list, ncol))
@@ -132,40 +132,11 @@ GetKnnWeights <- function(scmeta, spotmeta,
   ## sparse distance matrix
   if(k>nrow(locs)) k <- nrow(locs)-1
   knn <- RANN::nn2(data = as.matrix(locs), query = as.matrix(spot_locs), k = k)
-  weights <- Matrix::Matrix(0, nrow = nrow(locs), ncol = nrow(spot_locs), sparse = TRUE)
+  ## weights[cell, spot] = distance + 1, then drop neighbours beyond `radius`
+  weights <- .knn_to_sparse(knn$nn.idx, knn$nn.dists + 1, nrow = nrow(locs), ncol = nrow(spot_locs))
   rownames(weights) <- rownames(locs)
   colnames(weights) <- rownames(spot_locs)
-
-  if(length(weights)>1e8){
-    ## Too big integers will be converted to NA
-    for(i in 1:ncol(weights)){
-      idx = knn$nn.idx[i, ]
-      tmp = knn$nn.dists[i, ]+1
-      idx2 = idx[idx > 0]
-      tmp = tmp[idx > 0]
-      idx_tmp = !(is.na(tmp)|is.infinite(tmp))
-      tmp = tmp[idx_tmp]
-      idx2 = idx2[idx_tmp]
-      weights[idx2, i] = tmp
-    }
-    idx <- Matrix::which(weights>(radius+1), arr.ind = TRUE)
-    for(j in unique(idx[,2])){
-      i <- idx[idx[,2]==j, 1]
-      weights[i, j] <- 0
-    }
-  }else{
-    for(i in 1:k){
-      idx <- nrow(weights) * (1:ncol(weights)-1) + knn$nn.idx[, i]
-      tmp <- knn$nn.dists[, i]+1
-      idx2 <- idx[knn$nn.idx[, i]>0]
-      tmp = tmp[knn$nn.idx[, i]>0]
-      idx_tmp = !(is.na(tmp)|is.infinite(tmp))
-      tmp = tmp[idx_tmp]
-      idx2 = idx2[idx_tmp]
-      weights[idx2] <- tmp
-    }
-    weights@x[weights@x>(radius+1)] <- 0
-  }
+  weights@x[weights@x>(radius+1)] <- 0
   weights <- drop0(weights)
   ## Unweight
   weights@x <- rep(1, length(weights@x))
@@ -174,4 +145,60 @@ GetKnnWeights <- function(scmeta, spotmeta,
   ## Normalize weights
   weights <- Matrix::t(Matrix::t(weights) / Matrix::colSums(weights))
   return(weights)
+}
+
+## The streamed path keys everything by cell type name (no column-name
+## parsing), so any non-empty name works.
+.can_stream_celltypes <- function(celltypes){
+  if(isFALSE(getOption("SpatialEcoTyper.stream.celltypes", TRUE))) return(FALSE)
+  cts <- unique(as.character(celltypes))
+  cts <- cts[!is.na(cts)]
+  length(cts) > 0 && !any(cts == "")
+}
+
+## Split "<spot>..<celltype>" metacell column names (GetSpatialMetacells()).
+## Spot IDs ("X<int>_Y<int>") contain no dots, so the spot is everything before
+## the first "..", and the cell type everything after it; cell type names may
+## contain dots. (Versions <= 1.0.6 took the text after the *last* run of dots,
+## which truncated names such as "T.cell" to "cell".) Identical to the old
+## parsing for names without dots.
+.sn_spot <- function(x) sub("\\.\\..*$", "", x)
+.sn_celltype <- function(x) sub("^.*?\\.\\.", "", x, perl = TRUE)
+
+## KNN weight matrices (cells x neighborhoods) for every cell type, in the
+## order and with the exclusions used by GetSpatialMetacells().
+.metacell_weight_list <- function(metadata, spotCoord, k = 20, radius = 50,
+                                  min.cells.per.region = 1, ncores = 1){
+  celltypes = table(metadata$CellType)
+  celltypes = names(celltypes)[celltypes>k]
+  wlist <- mclapply(celltypes, function(ct){
+    GetKnnWeights(scmeta = metadata[metadata$CellType==ct, ], spotCoord,
+                  k = k, radius = radius,
+                  min.cells.per.region = min.cells.per.region)
+  }, mc.cores = .n_workers(ncores, length(celltypes)))
+  names(wlist) = celltypes
+  wlist = wlist[lengths(wlist)>0]
+  wlist = wlist[unlist(lapply(wlist, ncol))>2]
+  exclude = setdiff(unique(metadata$CellType), names(wlist))
+  if(length(exclude)>0) message("Excluding cell types due to insufficient spatial metacells: ",
+                                paste0(exclude, collapse = ", "), ".")
+  wlist
+}
+
+## Fail early (before PCA) when the fused network cannot be stored.
+.check_snf_feasible <- function(n, LW){
+  if(as.numeric(n)^2 > .Machine$integer.max){
+    stop(sprintf(paste0("%d spatial neighborhoods give a fused network with %.3g entries, more than a sparse ",
+                        "matrix can store (2^31 - 1). Increase `grid.size` or analyze the tissue in parts."),
+                 n, as.numeric(n)^2), call. = FALSE)
+  }
+  ## Most memory-frugal SNF plan, or the Seurat steps on the fused network
+  ## (ranking, ScaleData, RunPCA: ~10 networks), whichever needs more.
+  stream_ok <- !isFALSE(getOption("SpatialEcoTyper.snf.stream", "auto"))
+  snf <- .snf_need(n, LW, w = 1, spill = TRUE, lean = TRUE, stream = stream_ok)
+  .check_memory(max(snf, .snf_coef$post * 8 * as.numeric(n)^2), sprintf("Similarity network fusion of %d spatial neighborhoods x %d cell types", n, LW),
+                advice = paste0("Memory grows with the square of the number of spatial neighborhoods. ",
+                                "Increase `grid.size` (fewer, larger neighborhoods), restrict the analysis with ",
+                                "`filter.region.by.celltypes`, analyze tissue regions separately, ",
+                                "or run on a machine with more memory."))
 }

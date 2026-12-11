@@ -49,12 +49,18 @@ PreprocessST <- function(expdat, metadata,
                          X = "X", Y = "Y"){
   metadata <- as.data.frame(metadata)
   metadata <- metadata[match(colnames(expdat), rownames(metadata)), ]
-  tmp <- sum(rowSums(expdat>0)<min.cells)
+  ## Each count is computed once (it used to be computed twice); for a dense
+  ## matrix it is accumulated over column blocks instead of forming the
+  ## logical matrix expdat > 0. The counts and filters are unchanged.
+  dense <- is.matrix(expdat) && !anyNA(expdat)
+  rcnt <- if(dense) .count_positive(expdat, "rows") else rowSums(expdat>0)
+  tmp <- sum(rcnt<min.cells)
   if(tmp>0) message(Sys.time(), " Remove ", tmp, " genes expressed in fewer than ", min.cells, " cells")
-  expdat <- expdat[rowSums(expdat>0)>=min.cells, , drop = FALSE]
-  tmp <- sum(colSums(expdat>0)<min.features)
+  expdat <- expdat[rcnt>=min.cells, , drop = FALSE]
+  ccnt <- if(dense) .count_positive(expdat, "cols") else colSums(expdat>0)
+  tmp <- sum(ccnt<min.features)
   if(tmp>0) message(Sys.time(), " Remove ", tmp, " cells with fewer than ", min.features, " features")
-  expdat <- expdat[, colSums(expdat>0)>=min.features, drop = FALSE]
+  expdat <- expdat[, ccnt>=min.features, drop = FALSE]
 
   if(ncol(expdat)>5000) expdat <- as(expdat, "sparseMatrix")
   metadata$X <- metadata[, X]
@@ -63,3 +69,20 @@ PreprocessST <- function(expdat, metadata,
   return(list(expdat = expdat, metadata = metadata))
 }
 
+
+## Number of positive entries per row or per column of a numeric matrix
+## without NAs (= rowSums(x > 0) / colSums(x > 0)), over column blocks of
+## <= ~2^24 entries.
+.count_positive <- function(x, margin = c("rows", "cols")){
+  margin <- match.arg(margin)
+  block <- max(1L, floor(2^24 / max(1L, nrow(x))))
+  cb <- split(seq_len(ncol(x)), ceiling(seq_len(ncol(x)) / block))
+  if(margin == "rows"){
+    cnt <- numeric(nrow(x))
+    for(b in cb) cnt <- cnt + rowSums(x[, b, drop = FALSE] > 0)
+    return(cnt)
+  }
+  cnt <- numeric(ncol(x))
+  for(b in cb) cnt[b] <- colSums(x[, b, drop = FALSE] > 0)
+  cnt
+}

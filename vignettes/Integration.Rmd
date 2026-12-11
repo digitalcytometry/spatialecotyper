@@ -10,6 +10,7 @@ output:
 
 ```{r setup, include=FALSE}
 knitr::opts_chunk$set(echo = TRUE, warning = FALSE, message = FALSE)
+options(timeout = max(600, getOption("timeout")))  # allow time for large demo files
 ```
 
 # Overview
@@ -68,9 +69,11 @@ Load the demo data
 
 ```{r downloadse}
 url <- "https://spatialecotyper.stanford.edu/inc/inc.public.vignettes.php?file=CRC2_subset_SpatialEcoTyper_results.rds"
-download.file(url, destfile = "CRC2_subset_SpatialEcoTyper_results.rds", mode = "wb")
+if (!file.exists("CRC2_subset_SpatialEcoTyper_results.rds"))
+  download.file(url, destfile = "CRC2_subset_SpatialEcoTyper_results.rds", mode = "wb")
 url <- "https://spatialecotyper.stanford.edu/inc/inc.public.vignettes.php?file=Melanoma1_subset_SpatialEcoTyper_results.rds"
-download.file(url, destfile = "Melanoma1_subset_SpatialEcoTyper_results.rds", mode = "wb")
+if (!file.exists("Melanoma1_subset_SpatialEcoTyper_results.rds"))
+  download.file(url, destfile = "Melanoma1_subset_SpatialEcoTyper_results.rds", mode = "wb")
 ```
 
 
@@ -181,6 +184,9 @@ For example, an analysis involving 10 cell types and 18,564 SNs required 436 min
 To reduce runtime, users can increase the number of cores via the `ncores` parameter. However, this parallelization comes at the cost of increased memory consumption.
 
 When memory resources are limited, users can reduce the number of spatial neighborhoods by increasing `grid.size`, which makes the spatial grid coarser. Increasing `radius` can also reduce the number of unique SNs, but it changes spatial resolution and should be used carefully.
+
+
+Since version 1.0.6, `SNF2` estimates its memory requirement before starting, chooses the number of workers accordingly, can spill intermediate networks to disk, and stops with an informative error when a job cannot fit. Peak memory and runtime are substantially lower than in the benchmark above, with identical results. See `?SpatialEcoTyper-resources` for the available options.
 
 </details>
 
@@ -432,7 +438,7 @@ HeatmapView(gg, breaks = c(0, 1, 1.5))
 
 # Next step
 
-Following spatial ecotype discovery, users can [identify SE-specific cell states via leave-one-sample-out cross-validation](Discovery_SE_CellStates.html) and [develop machine learning models to enable SE recovery from held-out single-cell datasets (e.g., scRNA-seq or single-cell spatial transcriptomics)](TrainRecoveryModel.html).
+Following spatial ecotype discovery, users can [identify SE-specific cell states via cross-validation](Discovery_SE_CellStates.html) and [develop machine learning models to enable SE recovery from held-out single-cell datasets (e.g., scRNA-seq or single-cell spatial transcriptomics)](TrainRecoveryModel.html).
 
 # Session info
 

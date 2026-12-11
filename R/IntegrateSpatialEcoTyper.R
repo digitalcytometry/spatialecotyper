@@ -31,7 +31,8 @@
 #' @export
 #'
 #' @importFrom parallel mclapply
-#' @import ComplexHeatmap Seurat dplyr tidyr
+#' @import ComplexHeatmap Seurat dplyr
+#' @importFrom grDevices pdf dev.off
 #'
 IntegrateSpatialEcoTyper <- function(SpatialEcoTyper_list,
                                      data_list,
@@ -75,7 +76,7 @@ IntegrateSpatialEcoTyper <- function(SpatialEcoTyper_list,
         }else{
           tmpobj[["SCT"]]$data
         }
-      }, mc.cores = ncores)
+      }, mc.cores = .n_workers(ncores, length(data_list)))
     }else{
       data_list <- lapply(data_list, NormalizeData,
                           normalization.method = normalization.method,
@@ -90,7 +91,7 @@ IntegrateSpatialEcoTyper <- function(SpatialEcoTyper_list,
     metadata = metadata[!is.na(metadata$SE), ]
     colnames(metadata)[colnames(metadata)=="SE"] = "InitSE"
     metadata
-  }, mc.cores = ncores)
+  }, mc.cores = .n_workers(ncores, length(SpatialEcoTyper_list)))
   names(metadata_list) <- names(SpatialEcoTyper_list)
   data_list <- lapply(sample_names, function(s){
     idx1 = colnames(data_list[[s]]) %in% rownames(metadata_list[[s]])
@@ -121,12 +122,16 @@ IntegrateSpatialEcoTyper <- function(SpatialEcoTyper_list,
   names(metadata_list) <- sample_names
 
   message(Sys.time(), " Construct cell-type-specific gene expression signatures of spatial clusters")
+  ## Split the cores between samples (outer) and cell types (inner) instead of
+  ## nesting ncores x ncores processes; results do not depend on the split.
+  outer_cores <- .n_workers(ncores, length(sample_names))
+  inner_cores <- max(1L, as.integer(ncores) %/% outer_cores)
   avgexpr_list <- mclapply(sample_names, function(ss){
     avgexprs = ComputeFCs(data_list[[ss]], metadata_list[[ss]],
                           cluster = "InitSE", Region = Region,
-                          scale = TRUE, ncores = ncores)
+                          scale = TRUE, ncores = inner_cores)
     return(avgexprs)
-  }, mc.cores = ncores)
+  }, mc.cores = outer_cores)
   #### Select common genes ####
   genes <- table(unlist(lapply(avgexpr_list, rownames)))
   genes <- names(genes)[genes==length(avgexpr_list)]

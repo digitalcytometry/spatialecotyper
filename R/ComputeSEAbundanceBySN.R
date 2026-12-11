@@ -23,25 +23,17 @@ buildKNNWeights <- function(ref_coords, query_coords = ref_coords,
 
   knn <- RANN::nn2(data = ref_coords, query = query_coords, k = k)
 
-  weights <- Matrix(0, nrow = nrow(query_coords), ncol = nrow(ref_coords), sparse = TRUE)
-  rownames(weights) <- rownames(query_coords)
-  colnames(weights) <- rownames(ref_coords)
-
-  for (i in seq_len(nrow(query_coords))) {
-    nn_idx  <- knn$nn.idx[i, ]
-    nn_dist <- knn$nn.dists[i, ]
-    keep <- nn_dist < radius
-
-    if (!include.self) {
-      self_pos <- which(nn_idx == i & nn_dist == 0)
-      keep[self_pos] <- FALSE
-    }
-
-    nn_idx <- nn_idx[keep]
-    if (length(nn_idx) == 0) next
-    weights[i, nn_idx] <- 1
+  ## Same entries as filling the matrix row by row (weights[i, nn_idx] <- 1),
+  ## built in one step instead of one sparse assignment per query point.
+  keep <- knn$nn.dists < radius
+  if (!include.self) {
+    keep[knn$nn.idx == seq_len(nrow(query_coords)) & knn$nn.dists == 0] <- FALSE
   }
-
+  rows <- row(knn$nn.idx)[keep]
+  weights <- Matrix::sparseMatrix(i = rows, j = knn$nn.idx[keep], x = 1,
+                                  dims = c(nrow(query_coords), nrow(ref_coords)),
+                                  use.last.ij = TRUE)
+  dimnames(weights) <- list(rownames(query_coords), rownames(ref_coords))
   drop0(weights)
 }
 
@@ -89,6 +81,10 @@ aggregateByWeights <- function(cell2se, weights,
 #' @param radius numeric, radius defining the SN (cells within this distance
 #' of a SN center are included).
 #' @param grid.size numeric, spacing between adjacent SN centers when `spot_coords` is auto-generated.
+#' @param k maximum number of nearest cells searched around each SN center
+#'   (default: `min(200, nrow(df))`). Only cells within `radius` of the center
+#'   are kept, so an SN includes at most `k` cells; increase `k` if an SN of
+#'   the given `radius` can contain more than `k` cells.
 #' @param X,Y,SE column names in `df` for x-coord, y-coord, and SE label.
 #' @param min.cells minimum number of cells required within a SN
 #'   for it to be kept in the output.
@@ -105,11 +101,18 @@ ComputeSEAbundanceBySN <- function(df, spot_coords = NULL,
 
   # one-hot cell x SE indicator matrix
   se_levels <- sort(unique(df[[SE]]))
-  cell2se <- Matrix(0, nrow = nrow(df), ncol = length(se_levels), sparse = TRUE)
-  rownames(cell2se) <- rownames(df)
-  colnames(cell2se) <- se_levels
   idx <- cbind(seq_len(nrow(df)), match(df[[SE]], se_levels))
-  cell2se[idx] <- 1
+  if (anyNA(idx)) {
+    ## reference construction (errors on NA labels, as before)
+    cell2se <- Matrix(0, nrow = nrow(df), ncol = length(se_levels), sparse = TRUE)
+    rownames(cell2se) <- rownames(df)
+    colnames(cell2se) <- se_levels
+    cell2se[idx] <- 1
+  } else {
+    cell2se <- Matrix::sparseMatrix(i = idx[, 1], j = idx[, 2], x = 1,
+                                    dims = c(nrow(df), length(se_levels)),
+                                    dimnames = list(rownames(df), se_levels))
+  }
 
   sc_coords <- df[, c(X, Y)]
 

@@ -201,6 +201,9 @@ To reduce runtime, users can increase the number of cores via the `ncores` param
 
 When memory resources are limited, users can increase the `grid.size` parameter, which will reduce the number of spatial neighborhoods, thereby substantially lowering memory usage and improving computational efficiency.
 
+
+Since version 1.0.6, `SNF2` estimates its memory requirement before starting, chooses the number of workers accordingly, can spill intermediate networks to disk, and stops with an informative error when a job cannot fit. Peak memory and runtime are substantially lower than in the benchmark above, with identical results. See `?SpatialEcoTyper-resources` for the available options.
+
 </details>
 
 # SpatialEcoTyper result

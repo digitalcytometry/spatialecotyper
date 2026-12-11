@@ -35,16 +35,19 @@ This function uses pretrained NMF models to recover cell states / spatial ecotyp
 It takes a factorization matrix W representing a pretrained NMF model and a numeric gene expression matrix.
 }
 \examples{
+\dontrun{
 library(data.table)
 library(SpatialEcoTyper)
 bulkdata <- fread("https://spatialecotyper.stanford.edu/inc/inc.public.vignettes.php?file=SKCM_RNASeqV2.geneExp.tsv",
                   sep = "\t", header = TRUE, data.table = FALSE)
 rownames(bulkdata) = bulkdata[, 1]
 bulkdata = as.matrix(bulkdata[, -1])
-W <- readRDS(file.path(system.file("extdata", package = "SpatialEcoTyper"), "Bulk_SE_Recovery_W.rds"))
+# Pre-trained model downloaded from https://spatialecotyper.stanford.edu/download.php
+W <- readRDS("SE_deconvolution_model.rds")
 
 # Predict SE abundances in bulk tumors
 preds <- NMFpredict(W = W, bulkdata, scale = TRUE)
 head(preds[, 1:5])
+}
 
 }

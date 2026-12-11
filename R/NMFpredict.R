@@ -65,7 +65,7 @@
     return(model)
   }
 
-  nmf_method <- NMF::NMFStrategy('my-method', 'brunet', Update = my_method, objective = 'KL', Stop='connectivity')
+  nmf_method <- NMF::NMFStrategy('my-method', 'brunet', Update = my_method, objective = 'KL', Stop = .nmf_stop_connectivity())
   new_nmf = NMF::nmf(to_predict, ncol(ws), nrun = 1, method = nmf_method, seed = my.seeding.method, .opt='P1')
 
   H = new_nmf@fit@H
@@ -90,17 +90,20 @@
 #' @return A matrix representing the NMF prediction scores, with rows as samples/cells and columns as SE groups.
 #'
 #' @examples
+#' \dontrun{
 #' library(data.table)
 #' library(SpatialEcoTyper)
 #' bulkdata <- fread("https://spatialecotyper.stanford.edu/inc/inc.public.vignettes.php?file=SKCM_RNASeqV2.geneExp.tsv",
 #'                   sep = "\t", header = TRUE, data.table = FALSE)
 #' rownames(bulkdata) = bulkdata[, 1]
 #' bulkdata = as.matrix(bulkdata[, -1])
-#' W <- readRDS(file.path(system.file("extdata", package = "SpatialEcoTyper"), "Bulk_SE_Recovery_W.rds"))
+#' # Pre-trained model downloaded from https://spatialecotyper.stanford.edu/download.php
+#' W <- readRDS("SE_deconvolution_model.rds")
 #'
 #' # Predict SE abundances in bulk tumors
 #' preds <- NMFpredict(W = W, bulkdata, scale = TRUE)
 #' head(preds[, 1:5])
+#' }
 #'
 #' @importFrom parallel mclapply
 #' @export
@@ -134,7 +137,7 @@ NMFpredict <- function(W, testdat,
       idx <- fold_starts[x]:fold_ends[x]
       tmpdat2 <- testdat[, idx, drop = FALSE]
       .nmf.predict(W, tmpdat2, scale = FALSE, normalize = sum2one)
-    }, mc.cores = ncores)
+    }, mc.cores = .n_workers(ncores, nfold))
     H <- do.call(cbind, H)
   }else{
     H = .nmf.predict(W, testdat, scale = FALSE, normalize = sum2one)

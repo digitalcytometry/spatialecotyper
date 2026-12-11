@@ -36,7 +36,7 @@ navbar:
         href: articles/Integration.html
       - text: NMF Model Development for Spatial Ecotype Recovery from Single-Cell and Spatial Transcriptomics Data
         href: articles/TrainRecoveryModel.html
-      - text: Identifying SE-Specific Cell States via Leave-One-Sample-Out Cross-Validation
+      - text: Identifying SE-Specific Cell States via Cross-Validation
         href: articles/Discovery_SE_CellStates.html
       - text: Recovering Spatial Ecotypes from Single-Cell Spatial Transcriptomics Data
         href: articles/Recovery_scST.html
@@ -67,8 +67,9 @@ reference:
   - Integrate
 
 - title: Identifying SE-Specific Cell States
-  desc: Identifying SE-specific cell states via leave-one-sample-out cross-validation.
+  desc: Identifying SE-specific cell states via leave-one-sample-out or k-fold cross-validation.
   contents:
+  - cvPredict
   - LoocvPredict
   - ComputeMetrics
 
@@ -126,9 +127,14 @@ reference:
   - SmoothSEAbundances
   - ComputeSEAbundanceBySN
 
+- title: Resource Controls
+  desc: Global options for memory use, disk spilling and parallel workers on large datasets.
+  contents:
+  - SpatialEcoTyper-resources
+
 news:
   releases:
-  - text: "Version 1.0.4"
+  - text: "Version 1.0.6"
     href:
 
 analytics:

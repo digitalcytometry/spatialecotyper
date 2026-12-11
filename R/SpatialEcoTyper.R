@@ -36,7 +36,7 @@
 #'   \item{metadata}{Updated metadata with a new column (`SE`) containing spatial ecotype labels.}
 #' }
 #'
-#' @import Seurat tidyr dplyr
+#' @import Seurat dplyr
 #' @importFrom parallel detectCores
 #'
 #' @examples
@@ -121,35 +121,76 @@ SpatialEcoTyper <- function(normdata, metadata,
   ### Get spatial meta cells for each cell type
   message(Sys.time(), " Construct spatial meta cells for each cell type")
   if(max(normdata)>50) normdata <- log1p(normdata)
-  ncem <- GetSpatialMetacells(normdata, metadata,
-                              spotCoord = ncmeta,
-                              k = k, radius = radius,
-                              ncores = ncores)
-  ### Only interested in spatial regions include a certain cell type?
-  if(!is.null(filter.region.by.celltypes)){
-    spots = unlist(lapply(filter.region.by.celltypes, function(x){
-      idx = gsub(".*\\.+", "", colnames(ncem)) %in% x
-      spots = gsub("\\.+.*", "", colnames(ncem)[idx])
-      spots
-    }))
-    spots = table(spots)
-    spots = names(spots)[spots==length(filter.region.by.celltypes)]
-    idx = gsub("\\.+.*", "", colnames(ncem)) %in% spots
-    if(sum(idx)<20) stop("Fewer than 20 spatial neighborhoods contain ",
-                         paste0(filter.region.by.celltypes, collapse = ", "))
-    ncem = ncem[, idx]
+  if(.can_stream_celltypes(metadata$CellType)){
+    if(!(is.matrix(normdata) | is(normdata, "sparseMatrix"))) normdata <- as.matrix(normdata)
+    ## Memory-lean path: the metacell matrix of each cell type is built, embedded
+    ## by PCA and discarded inside one worker, so the genes x (neighborhoods x
+    ## cell types) matrix of all cell types is never held in memory at once.
+    ## Results are identical to GetSpatialMetacells() + GetPCList().
+    wlist <- .metacell_weight_list(metadata, spotCoord = ncmeta, k = k,
+                                   radius = radius, ncores = ncores)
+    if(!is.null(filter.region.by.celltypes)){
+      spots = unlist(lapply(filter.region.by.celltypes, function(x){
+        unlist(lapply(wlist[names(wlist) %in% x], colnames))
+      }))
+      spots = table(spots)
+      spots = names(spots)[spots==length(filter.region.by.celltypes)]
+      wlist = lapply(wlist, function(w) w[, colnames(w) %in% spots, drop = FALSE])
+      if(sum(unlist(lapply(wlist, ncol)))<20) stop("Fewer than 20 spatial neighborhoods contain ",
+                                                   paste0(filter.region.by.celltypes, collapse = ", "))
+      wlist = wlist[unlist(lapply(wlist, ncol)) > 0]
+    }
+    spots = unique(unlist(lapply(wlist, colnames)))
+    message("Total spatial neighborhoods: ", length(spots),
+            "; total spatial meta cells: ", sum(unlist(lapply(wlist, ncol))))
+    .check_snf_feasible(length(spots), length(wlist))
+
+    message(Sys.time(), " PCA for each cell type")
+    emb_list <- mclapply(names(wlist), function(ct){
+      metacell <- normdata[, metadata$CellType==ct, drop = FALSE] %*% wlist[[ct]]
+      rownames(metacell) <- rownames(normdata)
+      .pc_embedding(metacell, min.cells = min.cells, min.features = min.features,
+                    nfeatures = nfeatures, do.scale = TRUE)
+    }, mc.cores = .n_workers(ncores, length(wlist)))
+    names(emb_list) <- names(wlist)
+    idx <- unlist(lapply(emb_list, is.null))
+    if(sum(idx)>0){
+      warning("Excluding cell types with insufficient spatial metacells: ", paste0(names(wlist)[idx], collapse = ", "), ".")
+      emb_list <- emb_list[!idx]
+    }
+    rm(normdata, wlist)
+  }else{
+    ncem <- GetSpatialMetacells(normdata, metadata,
+                                spotCoord = ncmeta,
+                                k = k, radius = radius,
+                                ncores = ncores)
+    ### Only interested in spatial regions include a certain cell type?
+    if(!is.null(filter.region.by.celltypes)){
+      spots = unlist(lapply(filter.region.by.celltypes, function(x){
+        idx = .sn_celltype(colnames(ncem)) %in% x
+        spots = .sn_spot(colnames(ncem)[idx])
+        spots
+      }))
+      spots = table(spots)
+      spots = names(spots)[spots==length(filter.region.by.celltypes)]
+      idx = .sn_spot(colnames(ncem)) %in% spots
+      if(sum(idx)<20) stop("Fewer than 20 spatial neighborhoods contain ",
+                           paste0(filter.region.by.celltypes, collapse = ", "))
+      ncem = ncem[, idx]
+    }
+
+    spots = unique(.sn_spot(colnames(ncem)))
+    message("Total spatial neighborhoods: ", length(spots),
+            "; total spatial meta cells: ", ncol(ncem))
+    .check_snf_feasible(length(spots), length(unique(.sn_celltype(colnames(ncem)))))
+    rm(normdata)
+
+    ### Get PCs for all cell types
+    message(Sys.time(), " PCA for each cell type")
+    emb_list <- GetPCList(ncem, nfeatures = nfeatures, min.cells = min.cells,
+                          min.features = min.features, ncores = ncores)
+    rm(ncem)
   }
-
-  spots = unique(gsub("\\.+.*", "", colnames(ncem)))
-  message("Total spatial neighborhoods: ", length(spots),
-          "; total spatial meta cells: ", ncol(ncem))
-  rm(normdata)
-
-  ### Get PCs for all cell types
-  message(Sys.time(), " PCA for each cell type")
-  emb_list <- GetPCList(ncem, nfeatures = nfeatures, min.cells = min.cells,
-                        min.features = min.features, ncores = ncores)
-  rm(ncem)
 
   ### SNF
   message(Sys.time(), " Construct cell-type-specific similarity network")
@@ -171,6 +212,7 @@ SpatialEcoTyper <- function(normdata, metadata,
   seurat_version = as.integer(gsub("\\..*", "", as.character(packageVersion("SeuratObject"))))
   if(seurat_version>=5){
     obj[["RNA"]]$data = obj[["RNA"]]$counts
+    obj <- .share_data_layer(obj)
   }
   VariableFeatures(obj) = rownames(obj)
   obj <- obj %>% ScaleData(do.scale = FALSE, verbose = FALSE) %>%
@@ -192,4 +234,17 @@ SpatialEcoTyper <- function(normdata, metadata,
     message(Sys.time(), " The Seurat object is saved into ", snf_outf)
   }
   return(results)
+}
+
+
+## The "data" layer of the fused-network object is a copy of "counts"
+## (n x n, 12 bytes per entry). Point it to the same matrix instead, so that
+## one copy is kept in memory (the object is identical).
+.share_data_layer <- function(obj, assay = "RNA"){
+  a <- obj[[assay]]
+  if(!methods::.hasSlot(a, "layers") || !all(c("counts", "data") %in% names(a@layers)) ||
+     !identical(a@layers$data, a@layers$counts)) return(obj)
+  a@layers$data <- a@layers$counts
+  obj[[assay]] <- a
+  obj
 }

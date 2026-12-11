@@ -10,6 +10,7 @@ output:
 
 ```{r setup, include=FALSE}
 knitr::opts_chunk$set(echo = TRUE, warning = FALSE, message = FALSE)
+options(timeout = max(600, getOption("timeout")))  # allow time for large demo files
 ```
 
 # Overview
@@ -38,7 +39,8 @@ A Seurat v5 object for the demo data can be accessed from  [scRNAseq_demo_seurat
 First, load the seurat object into R:
 ```{r loadscrna}
 url <- "https://spatialecotyper.stanford.edu/inc/inc.public.vignettes.php?file=scRNAseq_demo_seurat_obj.rds"
-download.file(url, destfile = "scRNAseq_demo_seurat_obj.rds", mode = "wb")
+if (!file.exists("scRNAseq_demo_seurat_obj.rds"))
+  download.file(url, destfile = "scRNAseq_demo_seurat_obj.rds", mode = "wb")
 # Load the seurat object
 obj <- readRDS("scRNAseq_demo_seurat_obj.rds")
 obj
@@ -117,13 +119,14 @@ The [RecoverSE](../reference/RecoverSE.html) function will be used to assign sin
 
 <details open><summary><strong>Using pan-cancer SE recovery model</strong></summary>
 
-For recovery of the nine pan-cancer spatial ecotypes defined in [our study](https://www.nature.com/articles/s41586-026-10452-4), the pre-trained model file (`SE_recovery_model.rds`) can be downloaded from [Spatial EcoTyper web platform](https://spatialecotyper.stanford.edu/download.php). Alternatively, you can upload your single-cell expression data directly to the [web platform](https://spatialecotyper.stanford.edu/) for the recovery.
+For recovery of the nine pan-cancer spatial ecotypes defined in [our study](https://www.nature.com/articles/s41586-026-10452-4), use the pre-trained model file `SE_recovery_model.rds`. The model is not included in the R package: download it from the [Spatial EcoTyper web platform](https://spatialecotyper.stanford.edu/download.php) and save it in your working directory (or adjust the path below). Alternatively, you can upload your single-cell expression data directly to the [web platform](https://spatialecotyper.stanford.edu/) for the recovery.
 
 The model was trained on discovery MERSCOPE data, encompassing five cancer types: melanoma, and four carcinomas, and nine distinct cell types: B cells, CD4+ T cells, CD8+ T cells, NK cells, plasma cells, macrophages, dendritic cells, fibroblasts, and endothelial cells.  
 
 Therefore, cells in the query data should be grouped into one of "B", "CD4T", "CD8T", "NK", "Plasma", "Macrophage", "DC", "Fibroblast", and "Endothelial", case sensitive. All the other cell types will be considered non-SE compartments.  
 
 ```{r loadmodel}
+## SE_recovery_model.rds downloaded from https://spatialecotyper.stanford.edu/download.php
 model_Ws = readRDS("SE_recovery_model.rds")
 ```
 
@@ -146,7 +149,7 @@ The SE recovery output contains five columns: cell ID (CID), cell type (CellType
 To use custom model, users should first develop recovery model following the tutorial [NMF Model Development for Spatial Ecotype Recovery from Single-Cell and Spatial Transcriptomics Data](TrainRecoveryModel.html). The resulting model can be used for SE recovery.
 
 ```{r viewWs, eval=FALSE}
-Ws <- readRDS("path/to/SE_recovery_model.rds")
+Ws <- readRDS("path/to/custom_SE_recovery_models.rds")  # models trained with NMFGenerateWList
 
 sepreds <- RecoverSE(normdata, celltypes = ctann, Ws = Ws, 
                      custom = TRUE, min.score = 0.5)

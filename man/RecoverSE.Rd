@@ -20,14 +20,21 @@ RecoverSE(
 transcriptomics or scRNA-seq data.}
 
 \item{celltypes}{Character vector specifying the cell type annotations for
-cells included in the gene expression `dat`. If you're using the default model,
-cell types including B, CD4T, CD8T, NK, Plasma, Macrophage, DC, Fibroblast, Endothelial are expected.}
+cells included in the gene expression `dat`. If you're using the pan-cancer model
+(`SE_recovery_model.rds`), cell types should be one of B, CD4T, CD8T, NK,
+Plasma, Macrophage, DC, Fibroblast and Endothelial (case sensitive); other
+cell types are treated as non-SE compartments.}
 
-\item{Ws}{A list of cell-type-specific W matrices used to recover SE-specific
-cell states. Each element in the list should be named by the corresponding
-cell type and contain a W matrix. They can be generated using `NMFGenerateWList` function.}
+\item{Ws}{Required. A list of cell-type-specific W matrices used to recover
+SE-specific cell states. Each element in the list should be named by the
+corresponding cell type and contain a W matrix. Use the downloaded pan-cancer
+model (`readRDS("SE_recovery_model.rds")`, see Description) or models trained
+with \code{\link{NMFGenerateWList}}.}
 
-\item{custom}{A boolean indicating whether the model is customized for new SEs instead of pan-cancer SEs reported in our study.}
+\item{custom}{A boolean indicating whether the models in `Ws` are customized
+for new SEs (`TRUE`, e.g. trained with `NMFGenerateWList`) or are the
+pan-cancer model of our study (`FALSE`, default). With `FALSE`, predictions
+are filtered to the SE-specific cell states of the pan-cancer SEs.}
 
 \item{scale}{Logical indicating whether to perform unit-variance normalization
 (default: TRUE). Change it with caution.}
@@ -52,8 +59,27 @@ Cells were assigned to "NonSE" if  1) they are initially assigned to SEs without
 This function can recover SEs from scRNA-seq data or single-cell spatial data
 by assigning each single cell to an SE or NonSE.
 }
+\details{
+The models are not included in the package and must be supplied through `Ws`:
+\itemize{
+  \item For the nine pan-cancer SEs defined in our study, download the
+  pre-trained model file `SE_recovery_model.rds` from the Spatial EcoTyper
+  web platform (\url{https://spatialecotyper.stanford.edu/download.php}),
+  load it with `Ws <- readRDS("SE_recovery_model.rds")`, and use
+  `custom = FALSE`.
+  \item For custom SEs, train the models with \code{\link{NMFGenerateWList}}
+  and use `custom = TRUE`; see the tutorial
+  \url{https://digitalcytometry.github.io/spatialecotyper/articles/TrainRecoveryModel.html}.
+}
+}
 \examples{
+\dontrun{
+# Pre-trained model downloaded from https://spatialecotyper.stanford.edu/download.php
+Ws <- readRDS("SE_recovery_model.rds")
+# scdata: genes x cells expression matrix; celltypes: one annotation per cell
+preds <- RecoverSE(scdata, celltypes = celltypes, Ws = Ws, custom = FALSE)
+}
 # see https://digitalcytometry.github.io/spatialecotyper/articles/Recovery_scRNA.html
-# see https://digitalcytometry.github.io/spatialecotyper/articles/Recovery_Spatial.html
+# see https://digitalcytometry.github.io/spatialecotyper/articles/Recovery_scST.html
 
 }

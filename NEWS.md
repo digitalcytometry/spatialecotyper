@@ -1,3 +1,61 @@
+# SpatialEcoTyper 1.0.6
+
+Performance and memory release.
+
+  * `SNF2`: the diffusion runs on dense matrices once the networks fill in
+    (they are ~95-100% dense after 1-2 iterations), using sparse x dense
+    products in the same arithmetic order. A memory planner sets
+    the number of workers, spills networks to disk and collects intermediates
+    eagerly ("lean" mode) when needed, and stops early with an informative error when a job cannot
+    fit (`?SpatialEcoTyper-resources`).
+  * `SNF2`: new exact "streamed" variant that keeps every network on disk and
+    holds ~4 networks in RAM regardless of the number of cell types; chosen
+    automatically when nothing else fits (`SpatialEcoTyper.snf.stream`). The
+    planner checks free disk space in `SpatialEcoTyper.tmpdir`.
+  * `SpatialEcoTyper`: about 2.5x more spatial neighborhoods fit in the same RAM
+    than in 1.0.5.
+  * `Colocalization`: the spatial neighbor graph is built once instead of once
+    per permutation.
+  * `ComputeNormalizedMoranI`: Moran's I of all SEs is computed in one pass;
+    permutations are parallelised without changing the random-number stream
+    (results no longer depend on `ncores`).
+  * `NMFpredict`, `RecoverSE`, `DeconvoluteSE`, `NMFGenerateW`,
+    `NMFGenerateWList`, `LoocvPredict`: the NMF "connectivity" stopping rule
+    (checked every 10 iterations) no longer builds a cells x cells
+    connectivity matrix; it compares the two cluster labelings as partitions
+    in O(n), which gives the same decision, so the iterations and results are
+    unchanged.
+  * `ComputeSEAbundanceBySN`, `SmoothSEAbundances`: the kNN weight matrix is
+    built in one step instead of one sparse assignment per spot.
+  * New `cvPredict()`: cross-validated SE prediction with k-fold partitions
+    (`k.fold`; whole samples are held out together), user-defined partitions
+    (`folds`) and a `seed` for reproducible partitions. Trains `k.fold` models
+    per repeat instead of one per sample. With the default `k.fold = NULL` it
+    is leave-one-sample-out and identical to `LoocvPredict()`, which now calls
+    it. `verbose = FALSE` now also silences the per-fold "Training on" message.
+  * `cvPredict()`, `LoocvPredict()`: new arguments `balance.sample`,
+    `min.cells` and `downsample` are passed to `NMFGenerateWList()` for
+    training (same defaults as `NMFGenerateWList()`, so results are unchanged).
+  * `LoocvPredict`: It called `RecoverSE()` with `custom = FALSE`, which filters and renames
+    predictions for the built-in pan-cancer model, although the LOOCV models
+    are trained on the user's own SE labels. It now uses `custom = TRUE`.
+  * Fixed: `LoocvPredict` with a single sample (random train/test split)
+    always failed ("missing value where TRUE/FALSE needed"): the metadata
+    became a tibble without row names. The split is drawn as before.
+  * `DeconvoluteSE`: `W` must now be supplied. The pre-trained model can be downloaded from (https://spatialecotyper.stanford.edu/download.php).
+    `RecoverSE` gives the same guidance when `Ws` is missing.
+  * `LoocvPredict`, `IntegrateSpatialEcoTyper`: no nested parallelism; `ncores`
+    is the total number of worker processes.
+  * `MultiSpatialEcoTyper`: per-sample results kept in memory for integration
+    are slimmed (full results are still written to disk).
+  * `NMFGenerateWList`, `NMFGenerateW`, `RecoverSE`, `ComputeFCs`: sparse input
+    is no longer densified.
+  * New options: `SpatialEcoTyper.max.memory`, `SpatialEcoTyper.memory.check`,
+    `SpatialEcoTyper.snf.mode`, `SpatialEcoTyper.snf.spill`, `SpatialEcoTyper.snf.lean`, `SpatialEcoTyper.snf.stream`,
+    `SpatialEcoTyper.tmpdir`, `SpatialEcoTyper.stream.celltypes`,
+    `SpatialEcoTyper.verbose.resources`.
+  * Added `?SpatialEcoTyper-resources` help page.
+
 # SpatialEcoTyper 1.0.5
 
   * Restrict the use of deconvolution model

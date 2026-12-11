@@ -4,7 +4,7 @@
 \alias{.moran}
 \title{Internal function for computing Moran's I}
 \usage{
-.moran(ses, listw, ncores = 1)
+.moran(ses, listw, ncores = 1, S0 = spdep::Szero(listw))
 }
 \arguments{
 \item{ses}{A vector of spatial ecotype (SE) labels for each cell.}
@@ -12,7 +12,9 @@
 \item{listw}{A spatial weights object of class \code{listw}, typically generated
 using k-nearest neighbors.}
 
-\item{ncores}{Integer specifying the number of cores for parallel computation.}
+\item{ncores}{Not used (kept for backward compatibility); all SEs are evaluated in one pass.}
+
+\item{S0}{Global sum of weights, \code{spdep::Szero(listw)}; pass it to avoid recomputing it.}
 }
 \value{
 A named numeric vector of Moran's I values for each SE.

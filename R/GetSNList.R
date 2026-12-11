@@ -24,36 +24,32 @@
 getSN <- function(emb, k = 50){
   tmpK = min(k, ncol(emb)-1)
   knn = RANN::nn2(data = t(emb), query = t(emb), k = tmpK)
-  W = Matrix(0, nrow = ncol(emb), ncol = ncol(emb), sparse = TRUE)
+  ## W[neighbor, query] = distance + 1, built directly in compressed form
+  ## (the previous element-wise assignment into a sparse matrix was O(nnz^2)).
+  W = .knn_to_sparse(knn$nn.idx, knn$nn.dists + 1, nrow = ncol(emb), ncol = ncol(emb))
   rownames(W) = colnames(emb)
   colnames(W) = colnames(emb)
-  if(length(W)>1e8){
-    ## Too big integers will be converted to NA
-    for(i in 1:ncol(W)){
-      idx = knn$nn.idx[i, ]
-      tmp = knn$nn.dists[i, ]+1
-      idx2 = idx[idx > 0]
-      tmp = tmp[idx > 0]
-      idx_tmp = !(is.na(tmp)|is.infinite(tmp))
-      tmp = tmp[idx_tmp]
-      idx2 = idx2[idx_tmp]
-      W[idx2, i] = tmp
-    }
-  }else{
-    for(i in 1:tmpK){
-      idx = nrow(W) * (1:ncol(W)-1) + knn$nn.idx[, i]
-      tmp = knn$nn.dists[, i]+1
-      idx2 = idx[knn$nn.idx[, i]>0]
-      tmp = tmp[knn$nn.idx[, i]>0]
-      idx_tmp = !(is.na(tmp)|is.infinite(tmp))
-      tmp = tmp[idx_tmp]
-      idx2 = idx2[idx_tmp]
-      W[idx2] = tmp
-    }
-  }
   W = drop0(W)
   W@x = 1 / (W@x+1)
   return(W)
+}
+
+## Sparse matrix M with M[idx[q, r], q] = val[q, r] for every query q and
+## neighbour rank r, skipping missing neighbours (index 0) and NA/Inf values.
+## If a (row, column) pair occurs twice the last one wins, which matches the
+## semantics of the element-wise assignment used previously.
+.knn_to_sparse <- function(idx, val, nrow, ncol){
+  q <- rep.int(seq_len(nrow(idx)), ncol(idx))
+  i <- as.vector(idx)
+  x <- as.vector(val)
+  ok <- i > 0 & !(is.na(x) | is.infinite(x))
+  i <- i[ok]; q <- q[ok]; x <- x[ok]
+  key <- (as.numeric(q) - 1) * nrow + i
+  if(anyDuplicated(key)){
+    keep <- !duplicated(key, fromLast = TRUE)
+    i <- i[keep]; q <- q[keep]; x <- x[keep]
+  }
+  Matrix::sparseMatrix(i = i, j = q, x = x, dims = c(nrow, ncol))
 }
 
 
@@ -107,7 +103,7 @@ GetSNList <- function(emb_list,
   }
   snlist <- mclapply(emb_list, function(emb){
     getSN(emb, k = k)
-  }, mc.cores = ncores)
+  }, mc.cores = .n_workers(ncores, length(emb_list)))
   snlist = fillspots(snlist)
   return(snlist)
 }
@@ -131,6 +127,19 @@ fillspots <- function(snlist){
   ### consider missing cell types as 0
   spots <- unique(unlist(lapply(snlist, colnames)))
   lapply(snlist, function(x){
+    if(is(x, "sparseMatrix") && !is.null(rownames(x)) && !is.null(colnames(x)) &&
+       !anyDuplicated(rownames(x)) && !anyDuplicated(colnames(x))){
+      ## Re-index the stored entries instead of binding dense zero blocks
+      ## (which allocated an n x n_missing dense matrix per cell type).
+      ri <- match(rownames(x), spots)
+      ci <- match(colnames(x), spots)
+    }else ri <- NA
+    if(!anyNA(ri) && !anyNA(ci) && setequal(rownames(x), colnames(x))){
+      xt <- as(as(x, "generalMatrix"), "TsparseMatrix")
+      return(Matrix::sparseMatrix(i = ri[xt@i + 1L], j = ci[xt@j + 1L], x = as.numeric(xt@x),
+                                  dims = c(length(spots), length(spots)),
+                                  dimnames = list(spots, spots)))
+    }
     miss = setdiff(spots, colnames(x))
     if(length(miss)>0){
       tmp = matrix(0, nrow = nrow(x), ncol = length(miss))
@@ -144,4 +153,3 @@ fillspots <- function(snlist){
     x[match(spots, rownames(x)), match(spots, colnames(x)), drop = FALSE]
   })
 }
-

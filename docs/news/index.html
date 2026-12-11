@@ -7,7 +7,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">SpatialEcoTyper</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="Released version">1.0.5</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="Released version">1.0.6</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -20,7 +20,7 @@
   <ul class="dropdown-menu" aria-labelledby="dropdown-vignettes"><li><a class="dropdown-item" href="../articles/SingleSample.html">Discovering Spatial Ecotypes from a Single Spatial Transcriptomics Sample</a></li>
     <li><a class="dropdown-item" href="../articles/Integration.html">Discovering Conserved Spatial Ecotypes Across Multiple Spatial Transcriptomics Samples</a></li>
     <li><a class="dropdown-item" href="../articles/TrainRecoveryModel.html">NMF Model Development for Spatial Ecotype Recovery from Single-Cell and Spatial Transcriptomics Data</a></li>
-    <li><a class="dropdown-item" href="../articles/Discovery_SE_CellStates.html">Identifying SE-Specific Cell States via Leave-One-Sample-Out Cross-Validation</a></li>
+    <li><a class="dropdown-item" href="../articles/Discovery_SE_CellStates.html">Identifying SE-Specific Cell States via Cross-Validation</a></li>
     <li><a class="dropdown-item" href="../articles/Recovery_scST.html">Recovering Spatial Ecotypes from Single-Cell Spatial Transcriptomics Data</a></li>
     <li><a class="dropdown-item" href="../articles/Recovery_scRNA.html">Recovering Spatial Ecotypes from Single-Cell RNA-seq Data</a></li>
     <li><a class="dropdown-item" href="../articles/TrainDeconvModel.html">NMF Model Development for Spatial Ecotype Deconvolution from Bulk Gene Expression Data</a></li>
@@ -42,6 +42,40 @@
       <small>Source: <a href="https://github.com/digitalcytometry/spatialecotyper/blob/main/NEWS.md" class="external-link"><code>NEWS.md</code></a></small>
     </div>
 
+    <div class="section level2">
+<h2 class="pkg-version" data-toc-text="1.0.6" id="spatialecotyper-106">SpatialEcoTyper 1.0.6<a class="anchor" aria-label="anchor" href="#spatialecotyper-106"></a></h2>
+<p>Performance and memory release.</p>
+<ul><li>
+<code>SNF2</code>: the diffusion runs on dense matrices once the networks fill in (they are ~95-100% dense after 1-2 iterations), using sparse x dense products in the same arithmetic order. A memory planner sets the number of workers, spills networks to disk and collects intermediates eagerly (“lean” mode) when needed, and stops early with an informative error when a job cannot fit (<code>?SpatialEcoTyper-resources</code>).</li>
+<li>
+<code>SNF2</code>: new exact “streamed” variant that keeps every network on disk and holds ~4 networks in RAM regardless of the number of cell types; chosen automatically when nothing else fits (<code>SpatialEcoTyper.snf.stream</code>). The planner checks free disk space in <code>SpatialEcoTyper.tmpdir</code>.</li>
+<li>
+<code>SpatialEcoTyper</code>: about 2.5x more spatial neighborhoods fit in the same RAM than in 1.0.5.</li>
+<li>
+<code>Colocalization</code>: the spatial neighbor graph is built once instead of once per permutation.</li>
+<li>
+<code>ComputeNormalizedMoranI</code>: Moran’s I of all SEs is computed in one pass; permutations are parallelised without changing the random-number stream (results no longer depend on <code>ncores</code>).</li>
+<li>
+<code>NMFpredict</code>, <code>RecoverSE</code>, <code>DeconvoluteSE</code>, <code>NMFGenerateW</code>, <code>NMFGenerateWList</code>, <code>LoocvPredict</code>: the NMF “connectivity” stopping rule (checked every 10 iterations) no longer builds a cells x cells connectivity matrix; it compares the two cluster labelings as partitions in O(n), which gives the same decision, so the iterations and results are unchanged.</li>
+<li>
+<code>ComputeSEAbundanceBySN</code>, <code>SmoothSEAbundances</code>: the kNN weight matrix is built in one step instead of one sparse assignment per spot.</li>
+<li>New <code><a href="../reference/cvPredict.html">cvPredict()</a></code>: cross-validated SE prediction with k-fold partitions (<code>k.fold</code>; whole samples are held out together), user-defined partitions (<code>folds</code>) and a <code>seed</code> for reproducible partitions. Trains <code>k.fold</code> models per repeat instead of one per sample. With the default <code>k.fold = NULL</code> it is leave-one-sample-out and identical to <code><a href="../reference/LoocvPredict.html">LoocvPredict()</a></code>, which now calls it. <code>verbose = FALSE</code> now also silences the per-fold “Training on” message.</li>
+<li>
+<code><a href="../reference/cvPredict.html">cvPredict()</a></code>, <code><a href="../reference/LoocvPredict.html">LoocvPredict()</a></code>: new arguments <code>balance.sample</code>, <code>min.cells</code> and <code>downsample</code> are passed to <code><a href="../reference/NMFGenerateWList.html">NMFGenerateWList()</a></code> for training (same defaults as <code><a href="../reference/NMFGenerateWList.html">NMFGenerateWList()</a></code>, so results are unchanged).</li>
+<li>
+<code>LoocvPredict</code>: It called <code><a href="../reference/RecoverSE.html">RecoverSE()</a></code> with <code>custom = FALSE</code>, which filters and renames predictions for the built-in pan-cancer model, although the LOOCV models are trained on the user’s own SE labels. It now uses <code>custom = TRUE</code>.</li>
+<li>Fixed: <code>LoocvPredict</code> with a single sample (random train/test split) always failed (“missing value where TRUE/FALSE needed”): the metadata became a tibble without row names. The split is drawn as before.</li>
+<li>
+<code>DeconvoluteSE</code>: <code>W</code> must now be supplied. The pre-trained model can be downloaded from (<a href="https://spatialecotyper.stanford.edu/download.php" class="external-link uri">https://spatialecotyper.stanford.edu/download.php</a>). <code>RecoverSE</code> gives the same guidance when <code>Ws</code> is missing.</li>
+<li>
+<code>LoocvPredict</code>, <code>IntegrateSpatialEcoTyper</code>: no nested parallelism; <code>ncores</code> is the total number of worker processes.</li>
+<li>
+<code>MultiSpatialEcoTyper</code>: per-sample results kept in memory for integration are slimmed (full results are still written to disk).</li>
+<li>
+<code>NMFGenerateWList</code>, <code>NMFGenerateW</code>, <code>RecoverSE</code>, <code>ComputeFCs</code>: sparse input is no longer densified.</li>
+<li>New options: <code>SpatialEcoTyper.max.memory</code>, <code>SpatialEcoTyper.memory.check</code>, <code>SpatialEcoTyper.snf.mode</code>, <code>SpatialEcoTyper.snf.spill</code>, <code>SpatialEcoTyper.snf.lean</code>, <code>SpatialEcoTyper.snf.stream</code>, <code>SpatialEcoTyper.tmpdir</code>, <code>SpatialEcoTyper.stream.celltypes</code>, <code>SpatialEcoTyper.verbose.resources</code>.</li>
+<li>Added <code>?SpatialEcoTyper-resources</code> help page.</li>
+</ul></div>
     <div class="section level2">
 <h2 class="pkg-version" data-toc-text="1.0.5" id="spatialecotyper-105">SpatialEcoTyper 1.0.5<a class="anchor" aria-label="anchor" href="#spatialecotyper-105"></a></h2>
 <ul><li>Restrict the use of deconvolution model</li>

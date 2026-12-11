@@ -54,7 +54,14 @@ NMFGenerateWList <- function(scdata, scmeta,
   scmeta$CellType = scmeta[, CellType]
   scmeta$SE = scmeta[, SE]
   if(nrow(scmeta)!=ncol(scdata)) stop("The number of rows in scmeta must equal the number of columns in scdata. Ensure that scmeta rows correspond to cells in scdata.")
-  if(min(scdata)>=0 & max(scdata)>80) scdata = log2(scdata+1)
+  ## log2(x + 1) used to turn sparse input into a dense Matrix; the data are now
+  ## kept sparse for gene selection and only the selected genes are made dense
+  ## (same class as before, so ScaleData() follows the same numerical path).
+  dense_after_log <- FALSE
+  if(min(scdata)>=0 & max(scdata)>80){
+    dense_after_log <- is(scdata, "sparseMatrix")
+    scdata = .log2p1(scdata)
+  }
 
   cts <- scmeta %>% count(CellType, SE) %>% filter(n>min.cells) %>%
     count(CellType) %>% filter(n>1) %>% pull(CellType)
@@ -64,10 +71,11 @@ NMFGenerateWList <- function(scdata, scmeta,
     tmpdat = scdata[, scmeta$CellType==x, drop = FALSE]
     if(is.null(Sample)){
       if(nrow(tmpdat)>nfeature){ # Select variable features
-        varfeatures = rownames(tmpdat)[order(-apply(tmpdat, 1, var))]
+        varfeatures = rownames(tmpdat)[order(-.row_vars(tmpdat))]
         varfeatures = varfeatures[1:min(nfeature, length(varfeatures))]
         tmpdat = tmpdat[varfeatures, , drop = FALSE]
       }
+      if(dense_after_log) tmpdat <- .as_dge(tmpdat)
       if(scale) tmpdat <- as.matrix(Seurat::ScaleData(tmpdat, verbose = FALSE))
     }else{
       tmpmeta$Sample = tmpmeta[, Sample]
@@ -76,13 +84,14 @@ NMFGenerateWList <- function(scdata, scmeta,
 
       if(nrow(tmpdat)>nfeature){# select variable genes
         ranks = lapply(samples, function(s){
-          rank(apply(tmpdat[, tmpmeta$Sample==s, drop=FALSE], 1, var))
+          rank(.row_vars(tmpdat[, tmpmeta$Sample==s, drop=FALSE]))
         })
         ranks = Reduce("+", ranks)
         varfeatures = rownames(tmpdat)[order(-ranks)]
         varfeatures = varfeatures[1:nfeature]
         tmpdat = tmpdat[varfeatures, , drop = FALSE]
       }
+      if(dense_after_log) tmpdat <- .as_dge(tmpdat)
       # univariance normalization
       if(scale){
         tmpdat = lapply(samples, function(s){
@@ -124,7 +133,7 @@ NMFGenerateWList <- function(scdata, scmeta,
     W = NMFGenerateW(t(H), tmpdat, scale = FALSE, nfeature = nfeature,
                      nfeature.per.se = nfeature.per.se)
     W
-  }, mc.cores = ncores)
+  }, mc.cores = .n_workers(ncores, length(cts)))
   names(Ws) <- cts
   return(Ws)
 }
@@ -157,12 +166,17 @@ NMFGenerateW <- function(Fracs, ExpMat, scale = TRUE,
                          nfeature.per.se = 50,
                          method = "brunet"){ # , "nsNMF", "snmf/r", "offset"
   require("NMF")
-  if(min(ExpMat)>=0 & max(ExpMat)>80) ExpMat = log2(ExpMat+1)
+  dense_after_log <- FALSE
+  if(min(ExpMat)>=0 & max(ExpMat)>80){
+    dense_after_log <- is(ExpMat, "sparseMatrix")
+    ExpMat = .log2p1(ExpMat)
+  }
   if(nrow(ExpMat)>nfeature){
-    varfeatures = rownames(ExpMat)[order(-apply(ExpMat, 1, var))]
+    varfeatures = rownames(ExpMat)[order(-.row_vars(ExpMat))]
     varfeatures = varfeatures[1:min(nfeature, length(varfeatures))]
     ExpMat = ExpMat[varfeatures, , drop = FALSE]
   }
+  if(dense_after_log) ExpMat <- .as_dge(ExpMat)
 
   if(scale){
     ExpMat <- Seurat::ScaleData(ExpMat, verbose = FALSE)
@@ -219,7 +233,7 @@ NMFGenerateW <- function(Fracs, ExpMat, scale = TRUE,
   }
 
   nmf_method <- NMF::NMFStrategy('my-method', method, Update = my_method,
-                                 objective = 'KL', Stop='connectivity')
+                                 objective = 'KL', Stop = .nmf_stop_connectivity())
 
   new_nmf = NMF::nmf(to_predict, nrow(FracsF), nrun = 1, method = nmf_method,
                      seed = my.seeding.method, .opt='P1')

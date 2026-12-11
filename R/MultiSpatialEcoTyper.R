@@ -48,7 +48,7 @@
 #'
 #' @examples
 #' # See https://digitalcytometry.github.io/spatialecotyper/docs/articles/Integration.html
-#' @import Seurat tidyr dplyr
+#' @import Seurat dplyr
 #' @export
 #'
 MultiSpatialEcoTyper <- function(data_list,
@@ -100,7 +100,7 @@ MultiSpatialEcoTyper <- function(data_list,
         }else{
           tmpobj[["SCT"]]$data
         }
-      }, mc.cores = ncores)
+      }, mc.cores = .n_workers(ncores, length(data_list)))
     }else{
       data_list <- lapply(data_list, NormalizeData,
                           normalization.method = normalization.method,
@@ -112,7 +112,7 @@ MultiSpatialEcoTyper <- function(data_list,
   SpatialEcoTyper_list <- list()
   for(ss in sample_names){
     message(Sys.time(), " SpatialEcoTyper analysis for ", ss)
-    SpatialEcoTyper_list[[ss]] = SpatialEcoTyper(normdata = data_list[[ss]],
+    res = SpatialEcoTyper(normdata = data_list[[ss]],
                           metadata = metadata_list[[ss]],
                           outprefix = paste0(outdir, "/", ss),
                           radius = radius,
@@ -123,6 +123,12 @@ MultiSpatialEcoTyper <- function(data_list,
                           ncores = ncores,
                           filter.region.by.celltypes = filter.region.by.celltypes,
                           ...)
+    ## The full result is saved to <outdir>/<sample>_SpatialEcoTyper_results.rds.
+    ## Integration only needs the neighbor graphs and metadata, so the dense
+    ## n x n layers are dropped to keep memory flat in the number of samples.
+    SpatialEcoTyper_list[[ss]] = .slim_se_result(res)
+    rm(res)
+    invisible(gc(verbose = FALSE))
   }
 
   IntegrateSpatialEcoTyper(SpatialEcoTyper_list = SpatialEcoTyper_list,
@@ -142,3 +148,29 @@ MultiSpatialEcoTyper <- function(data_list,
                            seed = seed)
 }
 
+
+## Keep only what IntegrateSpatialEcoTyper() uses from a SpatialEcoTyper()
+## result (cell metadata, neighborhood metadata, project name, graphs and
+## reductions); expression layers of the fused network are replaced by empty
+## sparse matrices of the same dimensions.
+.slim_se_result <- function(res){
+  out <- tryCatch({
+    obj <- res$obj
+    assay <- DefaultAssay(obj)
+    empty <- Matrix::sparseMatrix(i = integer(0), j = integer(0), x = numeric(0),
+                                  dims = dim(obj), dimnames = dimnames(obj))
+    if(inherits(obj[[assay]], "Assay5")){
+      a <- obj[[assay]]
+      for(l in setdiff(SeuratObject::Layers(a), "counts")) SeuratObject::LayerData(a, layer = l) <- NULL
+      SeuratObject::LayerData(a, layer = "counts") <- empty
+      obj[[assay]] <- a
+    }else{
+      obj <- SetAssayData(obj, slot = "scale.data", new.data = matrix(numeric(0), 0, 0))
+      obj <- SetAssayData(obj, slot = "counts", new.data = empty)
+      obj <- SetAssayData(obj, slot = "data", new.data = empty)
+    }
+    res$obj <- obj
+    res
+  }, error = function(e) res)
+  out
+}

@@ -8,7 +8,8 @@
 #' @param ses A vector of spatial ecotype (SE) labels for each cell.
 #' @param listw A spatial weights object of class \code{listw}, typically generated
 #'   using k-nearest neighbors.
-#' @param ncores Integer specifying the number of cores for parallel computation.
+#' @param ncores Not used (kept for backward compatibility); all SEs are evaluated in one pass.
+#' @param S0 Global sum of weights, \code{spdep::Szero(listw)}; pass it to avoid recomputing it.
 #'
 #' @return A named numeric vector of Moran's I values for each SE.
 #'   Names correspond to unique SE labels.
@@ -18,17 +19,25 @@
 #' @importFrom spdep Szero
 #'
 #' @keywords internal
-.moran = function(ses, listw, ncores = 1){
-  moran_results = mclapply(sort(unique(ses)), function(se){
+.moran = function(ses, listw, ncores = 1, S0 = spdep::Szero(listw)){
+  lev <- sort(unique(ses))
+  n <- length(ses)
+  ## One binary indicator per SE (built as before), lagged in a single call:
+  ## spdep::lag.listw() applies the same C routine column by column.
+  Z <- vapply(lev, function(se){
     clusters = rep(0, length(ses))
     clusters[ses==se] = 1
-    moran_result = spdep::moran(clusters, listw = listw,
-                         n = length(clusters),
-                         S0 = spdep::Szero(listw))
-    moran_result$I
-  }, mc.cores = ncores)
-  moran_results = unlist(moran_results)
-  names(moran_results) = sort(unique(ses))
+    clusters - mean(clusters)
+  }, numeric(n))
+  Z <- matrix(Z, nrow = n)
+  LZ <- spdep::lag.listw(listw, Z, zero.policy = attr(listw, "zero.policy"))
+  LZ <- matrix(LZ, nrow = n)
+  moran_results <- vapply(seq_along(lev), function(i){
+    z <- Z[, i]
+    zz <- sum(z^2)
+    (n/S0) * ((sum(z * LZ[, i]))/zz)      # = spdep::moran(...)$I
+  }, numeric(1))
+  names(moran_results) = lev
   moran_results
 }
 
@@ -102,17 +111,31 @@ ComputeNormalizedMoranI <- function(scmeta, coords = c("X", "Y"),
   listw <- spdep::nb2listw(nb, style = "W", zero.policy = TRUE)
 
   # ---- Observed Moran's I ----
-  Obs <- .moran(scmeta[[SE]], listw, ncores = ncores)
+  S0 <- spdep::Szero(listw)
+  Obs <- .moran(scmeta[[SE]], listw, S0 = S0)
 
   # ---- Permutations ----
-  Bgs <- lapply(seq_len(nperm), function(ii){
-    perm_se <- scmeta %>%
+  ## Labels are generated in the main process with the same calls as before
+  ## (identical random-number stream); Moran's I of each block of permutations
+  ## is then computed in parallel, so results do not depend on `ncores`.
+  perm_one <- function(ii){
+    scmeta %>%
       dplyr::group_by(.data[[CellType]]) %>%
       dplyr::mutate(tmp = sample(.data[[SE]])) %>%
       dplyr::ungroup() %>% dplyr::pull(tmp)
-
-    .moran(perm_se, listw, ncores = ncores)
-  })
+  }
+  workers <- .n_workers(ncores, nperm)
+  block <- max(1L, min(nperm, workers * 25L))
+  Bgs <- vector("list", nperm)
+  for(b in split(seq_len(nperm), ceiling(seq_len(nperm) / block))){
+    perms <- lapply(b, perm_one)
+    Bgs[b] <- parallel::mclapply(perms, .moran, listw = listw, S0 = S0,
+                                 mc.cores = min(workers, length(b)))
+    rm(perms)
+    if(any(vapply(Bgs[b], function(x) inherits(x, "try-error") || is.null(x), TRUE))){
+      stop("Some permutation workers failed (possibly out of memory); reduce `ncores`.", call. = FALSE)
+    }
+  }
   Bgs <- do.call(rbind, Bgs)
 
   # ---- Z-score normalization ----

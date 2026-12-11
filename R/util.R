@@ -11,8 +11,12 @@
 #' @export
 #'
 mostFrequent <- function(x){ # compute the most frequent category
-  table(as.character(x)) %>% as.data.frame() %>% arrange(desc(Freq)) %>%
-    slice(1) %>% pull(1) %>% as.character
+  ## Equivalent to sorting table(as.character(x)) by decreasing frequency with a
+  ## stable sort and taking the first entry: ties resolve to the category that
+  ## comes first in table() order. which.max() returns the first maximum.
+  tab <- table(as.character(x))
+  if(length(tab) == 0) return(character(0))
+  names(tab)[which.max(tab)]
 }
 
 #' Transform a Sparse Matrix to Rank Space (Rank Non-zeros in Each Column)
@@ -39,13 +43,28 @@ mostFrequent <- function(x){ # compute the most frequent category
 #' @export
 #'
 rankSparse <- function(sparseMat){
+  if(is(sparseMat, "dgeMatrix") && !anyNA(sparseMat@x)) return(.rank_dense_columns(sparseMat))
   if(!is(sparseMat, "sparseMatrix")) sparseMat <- as(sparseMat, "sparseMatrix")
   sparseMat = drop0(sparseMat)
-  non_zero_indices <- which(sparseMat != 0, arr.ind = TRUE)
-  non_zero_values <- sparseMat@x
-
-  # Step 2: Rank non-zero elements within each column
-  sparseMat@x <- ave(non_zero_values, non_zero_indices[, "col"], FUN = rank)
+  if(!is(sparseMat, "dgCMatrix") || any(is.na(sparseMat@x))){
+    ## General case (e.g. symmetric or triangular storage): original code path.
+    non_zero_indices <- which(sparseMat != 0, arr.ind = TRUE)
+    non_zero_values <- sparseMat@x
+    sparseMat@x <- ave(non_zero_values, non_zero_indices[, "col"], FUN = rank)
+  }else{
+    # Rank non-zero elements within each column. The stored entries of a
+    # dgCMatrix are grouped by column, so each column is ranked in place
+    # (same values and ties.method as ave(x, col, FUN = rank), without
+    # materialising an nnz x 2 index matrix and split copies).
+    p <- sparseMat@p
+    x <- sparseMat@x
+    for(j in which(diff(p) > 0)){
+      ii <- (p[j] + 1L):p[j + 1L]
+      x[ii] <- rank(x[ii])
+    }
+    sparseMat@x <- x
+    rm(x)
+  }
   sparseMat = sparseMat / nrow(sparseMat)
   return(sparseMat)
 }
@@ -75,10 +94,15 @@ rankSparse <- function(sparseMat){
 #' # Generate 10 continuous colors using the viridis palette
 #' getColors(10, palette = 1, categoric = FALSE)
 #'
+#' @importFrom pals kelly cols25 polychrome glasbey alphabet2 alphabet
+#' @importFrom pals brewer.set1 brewer.set2 brewer.dark2 viridis parula magma
+#' @importFrom pals coolwarm warmcool inferno plasma
+#' @importFrom pals kovesi.linear_bgy_10_95_c74 kovesi.linear_bgyw_15_100_c67
+#' @importFrom pals kovesi.linear_blue_95_50_c20 kovesi.linear_bmw_5_95_c86
+#' @importFrom pals kovesi.linear_bmy_10_95_c78 kovesi.linear_kry_5_95_c72
 #' @export
 #'
 getColors <- function(n, palette = 1, categoric = TRUE, exclude = NULL){
-  require(pals)
   if(categoric){
     allcolors <- c(kelly()[c(3:6,2,7:22, 1)], cols25(), polychrome(), glasbey(), alphabet2(), alphabet())
     if(palette==1){
@@ -168,4 +192,79 @@ getColors <- function(n, palette = 1, categoric = TRUE, exclude = NULL){
       stop("Palette not found. Please provide a valid palette name.")
     }
   }
+}
+
+## rankSparse() for a dense dgeMatrix (the fused SNF network): builds the
+## column-ranked dgCMatrix directly, column by column, instead of converting
+## to sparse, dropping zeros, ranking and dividing (several full copies).
+## Same entries, same rank() calls and the same division, so the result is
+## identical to the sparse code path.
+.rank_dense_columns <- function(W){
+  n <- W@Dim[1]; nc <- W@Dim[2]
+  v <- W@x
+  nnz_col <- vapply(seq_len(nc), function(j) sum(v[(j - 1) * n + seq_len(n)] != 0), 0L)
+  p <- c(0L, cumsum(nnz_col))
+  if(p[nc + 1] > .Machine$integer.max) stop("The fused network has more than 2^31 - 1 non-zero entries.")
+  i <- integer(p[nc + 1]); x <- numeric(p[nc + 1])
+  for(j in which(nnz_col > 0)){
+    col <- v[(j - 1) * n + seq_len(n)]
+    nz <- which(col != 0)
+    ii <- (p[j] + 1L):p[j + 1L]
+    i[ii] <- nz - 1L
+    x[ii] <- rank(col[nz])
+  }
+  rm(v)
+  out <- new("dgCMatrix", Dim = W@Dim, Dimnames = W@Dimnames, p = as.integer(p), i = i, x = x)
+  out / n
+}
+
+## Drop-in replacement for NMF's 'connectivity' stopping criterion
+## (NMF:::nmf.stop.connectivity). The original builds the n x n connectivity
+## matrix outer(index, index, ==) of the cluster labels every `check.interval`
+## iterations and counts how many consecutive checks it stays unchanged. Two
+## connectivity matrices are equal exactly when the two labelings induce the
+## same partition, which is checked here in O(n) without forming the matrix,
+## so the stopping iteration (and the fit) is unchanged. Labels that the
+## original could not handle cleanly (NA, or columns without a maximum) are
+## passed to the original matrix computation, so behaviour there is unchanged
+## too. A fresh closure is needed for every nmf() call.
+.nmf_stop_connectivity <- function(){
+  old <- NULL
+  inc <- 0
+  function(object, i, y, x, stopconv = 40, check.interval = 10, ...){
+    if(i == 0L){
+      old <<- NULL
+      inc <<- 0
+      return(FALSE)
+    }
+    if(i %% check.interval != 0) return(FALSE)
+    h <- coef(x, all = FALSE)
+    ## max.col(ties = "first") returns the first maximum like which.max();
+    ## only used when there are no NAs, which which.max() would skip
+    index <- if(nrow(h) > 0L && !anyNA(h)) max.col(t(h), ties.method = "first") else
+      apply(h, 2, function(x) which.max(x))
+    same <- if(is.integer(index) && !anyNA(index) && (is.null(old) || is.integer(old))){
+      if(is.null(old)) length(index) == 0L else .same_partition(index, old)
+    }else{
+      ## reference computation
+      cons <- outer(index, index, function(x, y) ifelse(x == y, 1, 0))
+      consold <- if(is.null(old)) matrix(0, length(index), length(index)) else
+        outer(old, old, function(x, y) ifelse(x == y, 1, 0))
+      !any(cons != consold)
+    }
+    if(same) inc <<- inc + 1 else { old <<- index; inc <<- 0 }
+    if(inc > stopconv) return(TRUE)
+    FALSE
+  }
+}
+
+## TRUE when integer labelings a and b (same length, no NA) define the same
+## partition, i.e. (a[i] == a[j]) == (b[i] == b[j]) for all i, j.
+.same_partition <- function(a, b){
+  if(length(a) != length(b)) return(FALSE)
+  if(length(a) == 0L) return(TRUE)
+  ka <- length(unique(a)); kb <- length(unique(b))
+  if(ka != kb) return(FALSE)
+  pair <- (as.numeric(a) - min(a)) * (as.numeric(max(b)) - min(b) + 1) + (b - min(b))
+  length(unique(pair)) == ka
 }
